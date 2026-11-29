@@ -131,6 +131,7 @@ function renderHistory() {
 }
 
 function renderUpcoming() {
+  if (selectedSubscription?.archived) return;
   const paid = new Map();
   for (const payment of payments) {
     if (!payment.subscriptionId || !payment.scheduledFor) continue;
@@ -205,7 +206,8 @@ function openPayment({ payment, subscription, date } = {}) {
   element('sms-help').hidden = !editing?.importKey || editing.currency !== 'RWF';
   element('payment-choice').hidden = Boolean(fixedName);
   fields.subscriptionId.disabled = Boolean(fixedName);
-  fields.subscriptionId.replaceChildren(...subscriptions.map(item => new Option(item.name, item.id)));
+  const choices = selected?.archived ? [selected] : subscriptions;
+  fields.subscriptionId.replaceChildren(...choices.map(item => new Option(item.name, item.id)));
   fields.subscriptionId.value = selected?.id ?? '';
   fields.paidOn.max = today;
   fields.paidOn.value = payment?.paidOn ?? today;
@@ -363,22 +365,26 @@ for (const dialog of document.querySelectorAll('dialog')) {
 
 try {
   const dashboard = await (await request('payments')).json();
-  subscriptions = dashboard.subscriptions;
+  subscriptions = dashboard.subscriptions.filter(subscription => !subscription.archived);
   payments = dashboard.payments;
   const requested = new URLSearchParams(location.search).get('subscription');
-  selectedSubscription = subscriptions.find(subscription => subscription.id === requested);
+  selectedSubscription = dashboard.subscriptions.find(subscription => subscription.id === requested);
   if (selectedSubscription) {
     document.title = `Buji · ${selectedSubscription.name} payments`;
     element('page-title').textContent = selectedSubscription.name;
     element('all-payments').hidden = false;
-    element('payment-description').textContent = 'Payment history, exchange costs, and the next renewal.';
+    element('payment-description').textContent = selectedSubscription.archived
+      ? 'Archived subscription · Payment history and exchange costs.'
+      : 'Payment history, exchange costs, and the next renewal.';
     element('import').hidden = true;
     element('payments-layout').classList.add('subscription-payments');
+    element('payments-layout').classList.toggle('is-archived', selectedSubscription.archived);
+    element('payments-upcoming').hidden = selectedSubscription.archived;
   } else if (requested) {
     element('payment-notice').textContent = 'This subscription is unavailable. Showing all payments.';
     element('payment-notice').hidden = false;
   }
-  element('record').disabled = !subscriptions.length;
+  element('record').disabled = !subscriptions.length && !selectedSubscription;
   element('import').disabled = false;
   renderHistory();
   renderUpcoming();

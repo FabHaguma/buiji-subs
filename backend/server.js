@@ -208,17 +208,21 @@ export function createApp({ store, getRates, getDailyRates = readDailyRates, app
       return json(response, store.dashboard());
     }
 
-    const match = path.match(/^\/api\/v1\/subscriptions\/([\da-f-]{36})(\/exclusion)?$/);
+    const match = path.match(/^\/api\/v1\/subscriptions\/([\da-f-]{36})(?:\/(exclusion|archive))?$/);
     if (match) {
-      const [, id, exclusion] = match;
+      const [, id, action] = match;
       let changed;
-      if (exclusion && method === 'PUT') {
+      if (action === 'exclusion' && method === 'PUT') {
         const { excluded } = await readJson(request);
         if (typeof excluded !== 'boolean') throw new RequestError(400, 'Choose whether to exclude this subscription.');
         changed = store.exclude(id, excluded);
-      } else if (!exclusion && method === 'PUT') {
+      } else if (action === 'archive' && method === 'PUT') {
+        const { archived } = await readJson(request);
+        if (typeof archived !== 'boolean') throw new RequestError(400, 'Choose whether to archive this subscription.');
+        changed = store.archive(id, archived);
+      } else if (!action && method === 'PUT') {
         changed = store.edit(id, subscriptionFields(await readJson(request)));
-      } else if (!exclusion && method === 'DELETE') {
+      } else if (!action && method === 'DELETE') {
         changed = store.remove(id);
       } else {
         throw new RequestError(405, 'Method not allowed.');

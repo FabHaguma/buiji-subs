@@ -72,6 +72,18 @@ export function totals(subscriptions, currency, rates, period) {
   return { amount: known || !missing ? amount : null, missing };
 }
 
+export function dashboardEstimates(subscriptions, currency, rates) {
+  const active = subscriptions.filter(subscription => !subscription.archived);
+  const monthlyBills = active.filter(subscription => subscription.cycle === 'monthly');
+  const yearlyBills = active.filter(subscription => subscription.cycle === 'yearly');
+  return {
+    monthly: totals(monthlyBills, currency, rates, 'monthly'),
+    monthlyForYear: totals(monthlyBills, currency, rates, 'yearly'),
+    yearlyBills: totals(yearlyBills, currency, rates, 'yearly'),
+    yearly: totals(active, currency, rates, 'yearly'),
+  };
+}
+
 export function formatMoney(amount, currency) {
   return amount === null ? '—' : formatters.get(currency).format(amount);
 }

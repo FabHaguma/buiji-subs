@@ -6,7 +6,7 @@ import test from 'node:test';
 import { createRateService, readDailyRates } from '../backend/rates.js';
 import { createApp } from '../backend/server.js';
 import { openStore } from '../backend/store.js';
-import { cardComparison, convert, summarizeCardComparisons, toMinor, totals } from '../frontend/assets/js/money.js';
+import { cardComparison, convert, dashboardEstimates, summarizeCardComparisons, toMinor, totals } from '../frontend/assets/js/money.js';
 import { nextRenewal } from '../frontend/assets/js/renewals.js';
 
 const exchange = { date: '2026-11-29', eur: { EUR: 1, USD: 1.1, RWF: 1650 } };
@@ -27,6 +27,20 @@ test('monthly and yearly estimates preserve billing cycles and handle unavailabl
   assert.equal(toMinor('12,5', 'EUR'), 1250);
   assert.equal(toMinor('100000', 'RWF'), 100000);
   assert.throws(() => toMinor('2.5', 'RWF'));
+});
+
+test('banner totals split annualized monthly and yearly bills, excluding archived subscriptions', () => {
+  const subscriptions = [
+    { currency: 'EUR', amountMinor: 1000, cycle: 'monthly', archived: false },
+    { currency: 'EUR', amountMinor: 2000, cycle: 'yearly', archived: false },
+    { currency: 'RWF', amountMinor: 30000, cycle: 'monthly', archived: true },
+  ];
+  assert.deepEqual(dashboardEstimates(subscriptions, 'RWF', exchange), {
+    monthly: { amount: 16500, missing: 0 },
+    monthlyForYear: { amount: 198000, missing: 0 },
+    yearlyBills: { amount: 33000, missing: 0 },
+    yearly: { amount: 231000, missing: 0 },
+  });
 });
 
 test('payment comparisons use the actual debit and annual renewals keep their anchor', () => {
@@ -158,11 +172,18 @@ test('protected API saves subscriptions, budget and scenario, and exports them',
   const downloaded = await api('export');
   assert.match(downloaded.headers.get('Content-Disposition'), /buji-subscriptions\.json/);
   const exported = await downloaded.json();
-  assert.deepEqual(exported.subscriptions.at(-1), { ...record, amountMinor: 2500, id, excluded: true, renewalDate: '2026-12-18' });
+  assert.deepEqual(exported.subscriptions.at(-1), { ...record, amountMinor: 2500, id, excluded: true, renewalDate: '2026-12-18', archived: false });
   assert.equal(exported.payments.length, 3);
   assert.equal(exported.payments.find(payment => payment.id === bankDebit.id).rwfPaid, 15000);
   assert.equal(exported.settings.budgetMinor, 100000);
   assert.equal(exported.settings.displayCurrency, 'EUR');
+  const archived = await (await api(`subscriptions/${id}/archive`, 'PUT', { archived: true })).json();
+  assert.equal(archived.subscriptions.at(-1).archived, true);
+  assert.equal((await (await api('payments')).json()).payments.find(payment => payment.id === bankDebit.id).subscriptionId, id);
+  assert.equal((await (await api('scenario/reset', 'POST')).json()).subscriptions.at(-1).excluded, true);
+  const restored = await (await api(`subscriptions/${id}/archive`, 'PUT', { archived: false })).json();
+  assert.equal(restored.subscriptions.at(-1).archived, false);
+  assert.equal(restored.subscriptions.at(-1).renewalDate, '2026-12-18');
   assert.equal((await (await api('scenario/reset', 'POST')).json()).subscriptions.at(-1).excluded, false);
   assert.equal((await api(`subscriptions/${id}`, 'DELETE')).status, 200);
   assert.equal((await (await api('dashboard')).json()).subscriptions.length, 8);

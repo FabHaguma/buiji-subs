@@ -34,25 +34,38 @@
     <section class="overview" aria-label="Recurring spending">
       <div class="overview-art" aria-hidden="true"><i></i><i></i><i></i><b></b><b></b></div>
       <div class="overview-totals">
-        <div class="metric"><span><svg aria-hidden="true"><use href="/assets/images/icons.svg#calendar"></use></svg> Monthly estimate</span><strong id="monthly-total">—</strong></div>
-        <div class="metric"><span><svg aria-hidden="true"><use href="/assets/images/icons.svg#repeat"></use></svg> Yearly estimate</span><strong id="yearly-total">—</strong></div>
+        <div class="metric">
+          <span class="metric-label"><svg aria-hidden="true"><use href="/assets/images/icons.svg#calendar"></use></svg> Monthly estimate</span>
+          <strong id="monthly-total">—</strong>
+          <p class="metric-scope">Monthly bills only</p>
+        </div>
+        <div class="metric">
+          <span class="metric-label"><svg aria-hidden="true"><use href="/assets/images/icons.svg#repeat"></use></svg> Yearly estimate</span>
+          <strong id="yearly-total">—</strong>
+          <div class="yearly-breakdown" role="group" aria-label="Yearly estimate breakdown">
+            <div class="yearly-component"><span>Monthly × 12</span><b id="monthly-year-total">—</b></div>
+            <span class="breakdown-plus">+</span>
+            <div class="yearly-component"><span>Yearly bills</span><b id="yearly-bills-total">—</b></div>
+          </div>
+        </div>
       </div>
       <div class="overview-controls">
         <label for="display-currency">Display currency</label>
         <select id="display-currency" disabled><option value="RWF">RWF</option><option value="USD">USD</option><option value="EUR">EUR</option></select>
       </div>
-      <div class="overview-meta"><span id="total-note">Yearly bills are spread across 12 months.</span><span id="rates" role="status">Checking exchange rates…</span></div>
+      <div class="overview-meta"><span id="total-note">Active subscriptions</span><span id="rates" role="status">Checking exchange rates…</span></div>
     </section>
 
     <div id="page-error" class="notice" role="alert" hidden><span></span><button type="button" id="retry" class="text-button" hidden>Try again</button></div>
     <div id="workspace" class="workspace">
-      <section class="panel subscriptions" aria-labelledby="subscriptions-title">
+      <section id="subscriptions-panel" class="panel subscriptions" aria-labelledby="subscriptions-title">
         <div class="panel-heading subscription-heading">
           <div><h2 id="subscriptions-title">Your subscriptions</h2><p id="subscription-count">Loading subscriptions…</p></div>
-          <div id="filters" class="filters" role="group" aria-label="Filter by billing cycle">
+          <div id="filters" class="filters" role="group" aria-label="Filter subscriptions">
             <button type="button" data-filter="all" aria-pressed="true">All</button>
             <button type="button" data-filter="monthly" aria-pressed="false">Monthly</button>
             <button type="button" data-filter="yearly" aria-pressed="false">Yearly</button>
+            <button id="archive-filter" type="button" data-filter="archived" aria-pressed="false">Archived</button>
           </div>
         </div>
         <div class="list-head" aria-hidden="true"><span>Subscription</span><span>Recurring price</span><span id="plan-column" hidden>In plan</span><span></span></div>
@@ -78,6 +91,7 @@
           <div><dt id="savings-label">Monthly savings</dt><dd id="savings">—</dd></div>
           <div><dt>Left out of plan</dt><dd id="excluded-count">—</dd></div>
         </dl>
+        <p id="monthly-plan-note" class="form-help">The monthly plan spreads yearly bills across 12 months.</p>
         <div class="planner-tip"><svg aria-hidden="true"><use href="/assets/images/icons.svg#info"></use></svg><p>Switch off <strong>In plan</strong> to see how skipping a subscription changes your estimate.</p></div>
         <button id="reset" type="button" class="button reset" disabled><svg aria-hidden="true"><use href="/assets/images/icons.svg#reset"></use></svg> Reset scenario</button>
       </aside>
@@ -96,7 +110,7 @@
       <label for="renewal-date">Renewal date <span class="optional">(optional)</span></label><input id="renewal-date" name="renewalDate" type="date" aria-describedby="renewal-help">
       <p id="renewal-help" class="form-help">Use a known charge date to project future renewals.</p>
       <p class="form-error" role="alert" hidden></p>
-      <div class="dialog-actions"><button id="ask-remove" type="button" class="text-button danger" hidden>Delete</button><button type="button" class="button button-secondary" data-close>Cancel</button><button type="submit" class="button button-primary">Save subscription</button></div>
+      <div class="dialog-actions"><button id="archive-subscription" type="button" class="text-button" hidden>Archive</button><button id="ask-remove" type="button" class="text-button danger" hidden>Delete</button><button type="button" class="button button-secondary" data-close>Cancel</button><button type="submit" class="button button-primary">Save subscription</button></div>
     </form>
   </dialog>
 

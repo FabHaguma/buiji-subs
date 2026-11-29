@@ -1,4 +1,4 @@
-import { convert, formatMoney, minorFactor, toMinor, totals } from './money.js';
+import { convert, dashboardEstimates, formatMoney, minorFactor, toMinor, totals } from './money.js';
 import { request } from './api.js';
 
 const element = id => document.getElementById(id);
@@ -43,6 +43,7 @@ if (planning) {
   link.href = '/';
   link.replaceChildren(icon('layers'), create('span', '', 'Subscriptions'));
   element('add').hidden = true;
+  element('archive-filter').hidden = true;
   element('workspace').classList.add('is-planning');
   element('plan-column').hidden = false;
   element('planner').hidden = false;
@@ -116,7 +117,7 @@ function planToggle({ id, name, excluded }) {
 }
 
 function subscriptionRow(subscription) {
-  const { id, name, cycle, amountMinor, currency, excluded } = subscription;
+  const { id, name, cycle, amountMinor, currency, excluded, archived } = subscription;
   const row = create('li', 'subscription-row');
   row.dataset.id = id;
   const [symbol, tone] = starterIcons.get(name) || (name.includes('.') ? ['globe', 'lime'] : ['layers', 'apricot']);
@@ -131,22 +132,35 @@ function subscriptionRow(subscription) {
   identityText.append(history, create('span', 'subscription-cycle', label[cycle]));
   identity.append(tile, identityText);
 
-  const price = amountMinor === null
+  const canSetPrice = amountMinor === null && !archived;
+  const price = canSetPrice
     ? create('button', 'missing-price', 'Set price')
-    : create('span', 'price', formatMoney(amountMinor / minorFactor(currency), currency));
-  if (amountMinor === null) {
+    : create('span', 'price', formatMoney(amountMinor === null ? null : amountMinor / minorFactor(currency), currency));
+  if (canSetPrice) {
     price.type = 'button';
     price.setAttribute('aria-label', `Set price for ${name}`);
     price.addEventListener('click', () => openSubscription(subscription, true));
   }
 
+  row.append(identity, price);
+  if (archived) {
+    const restore = create('button', 'text-button restore-button', 'Restore');
+    restore.type = 'button';
+    restore.setAttribute('aria-label', `Restore ${name}`);
+    restore.addEventListener('click', () => {
+      void save(`subscriptions/${id}/archive`, 'PUT', { archived: false }, {
+        focus: '#archive-filter', message: `${name} restored to active subscriptions.`,
+      });
+    });
+    row.append(restore);
+    return row;
+  }
   const edit = create('button', 'icon-button');
   edit.type = 'button';
   edit.setAttribute('aria-label', `Edit ${name}`);
   edit.title = 'Edit subscription';
   edit.append(icon('edit'));
   edit.addEventListener('click', () => openSubscription(subscription));
-  row.append(identity, price);
   if (planning) {
     row.dataset.excluded = excluded;
     row.append(planToggle(subscription));
@@ -157,19 +171,29 @@ function subscriptionRow(subscription) {
 
 function renderSubscriptions() {
   const { subscriptions } = dashboard;
-  const monthly = subscriptions.filter(subscription => subscription.cycle === 'monthly').length;
-  const yearly = subscriptions.length - monthly;
-  element('subscription-count').textContent = `${monthly} monthly · ${yearly} yearly`;
-  const visible = filter === 'all' ? subscriptions : subscriptions.filter(subscription => subscription.cycle === filter);
+  const active = subscriptions.filter(subscription => !subscription.archived);
+  const monthly = active.filter(subscription => subscription.cycle === 'monthly').length;
+  const archivedView = filter === 'archived';
+  const archived = subscriptions.length - active.length;
+  const totalsLabel = `${monthly} monthly · ${active.length - monthly} yearly`;
+  element('subscription-count').textContent = archivedView ? `${archived} archived` : totalsLabel;
+  element('subscriptions-panel').classList.toggle('is-archive', archivedView);
+  const visible = archivedView ? subscriptions.filter(subscription => subscription.archived)
+    : filter === 'all' ? active : active.filter(subscription => subscription.cycle === filter);
   element('subscription-list').replaceChildren(...visible.map(subscriptionRow));
   element('empty').hidden = Boolean(visible.length);
-  element('empty').textContent = subscriptions.length ? `No ${filter} subscriptions.` : 'Add a subscription to start tracking your costs.';
+  if (archivedView) element('empty').textContent = 'Archived subscriptions will appear here.';
+  else if (filter === 'all') element('empty').textContent = archived
+    ? 'Add a subscription or restore one from Archived.'
+    : 'Add a subscription to start tracking your costs.';
+  else element('empty').textContent = `No active ${filter} subscriptions.`;
 }
 
 function renderPlanner(kept, excluded) {
   const { displayCurrency, budgetMinor, budgetCurrency, budgetPeriod } = dashboard.settings;
   const hasGoal = budgetMinor !== null;
   const period = hasGoal ? budgetPeriod : 'monthly';
+  element('monthly-plan-note').hidden = period !== 'monthly';
   const planned = totals(kept, displayCurrency, exchangeRates, period);
   const savings = totals(excluded, displayCurrency, exchangeRates, period);
   element('planned-label').textContent = `Planned ${period} cost`;
@@ -213,20 +237,24 @@ function renderPlanner(kept, excluded) {
 function renderAmounts() {
   if (!dashboard) return;
   const { subscriptions, settings: { displayCurrency } } = dashboard;
-  const monthly = totals(subscriptions, displayCurrency, exchangeRates, 'monthly');
-  const yearly = totals(subscriptions, displayCurrency, exchangeRates, 'yearly');
+  const active = subscriptions.filter(subscription => !subscription.archived);
+  const { monthly, monthlyForYear, yearlyBills, yearly } = dashboardEstimates(subscriptions, displayCurrency, exchangeRates);
   const note = [];
-  if (monthly.missing) {
-    const prices = subscriptions.filter(subscription => subscription.amountMinor === null).length;
+  if (yearly.missing) {
+    const prices = active.filter(subscription => subscription.amountMinor === null).length;
     if (prices) note.push(`${prices} ${prices === 1 ? 'price' : 'prices'} missing`);
-    if (monthly.missing > prices) note.push(`${monthly.missing - prices} awaiting conversion`);
+    if (yearly.missing > prices) note.push(`${yearly.missing - prices} awaiting conversion`);
   }
   element('monthly-total').textContent = describeTotal(monthly, displayCurrency);
   element('yearly-total').textContent = describeTotal(yearly, displayCurrency);
-  element('total-note').textContent = note.length ? `${monthly.amount === null ? '' : '* '}${note.join(' · ')}. Yearly bills are spread across 12 months.` : 'Yearly bills are spread across 12 months.';
+  element('monthly-year-total').textContent = describeTotal(monthlyForYear, displayCurrency);
+  element('yearly-bills-total').textContent = describeTotal(yearlyBills, displayCurrency);
+  element('total-note').textContent = note.length
+    ? `${yearly.amount === null ? '' : '* '}${note.join(' · ')}`
+    : `${active.length} active ${active.length === 1 ? 'subscription' : 'subscriptions'}`;
   if (planning) {
-    const kept = subscriptions.filter(subscription => !subscription.excluded);
-    const excluded = subscriptions.filter(subscription => subscription.excluded);
+    const kept = active.filter(subscription => !subscription.excluded);
+    const excluded = active.filter(subscription => subscription.excluded);
     renderPlanner(kept, excluded);
   }
 }
@@ -248,12 +276,20 @@ function openSubscription(subscription, priceOnly = false) {
   form.elements.currency.value = editing?.currency ?? dashboard.settings.displayCurrency;
   form.elements.amount.value = editing?.amountMinor == null ? '' : editing.amountMinor / minorFactor(editing.currency);
   form.elements.renewalDate.value = editing?.renewalDate ?? '';
+  element('archive-subscription').hidden = !editing;
   element('ask-remove').hidden = !editing;
   element('subscription-dialog').showModal();
   if (priceOnly) form.elements.amount.focus();
 }
 
 element('add').addEventListener('click', () => openSubscription());
+element('archive-subscription').addEventListener('click', () => {
+  if (!editing) return;
+  void save(`subscriptions/${editing.id}/archive`, 'PUT', { archived: true }, {
+    form: element('subscription-form'), focus: planning ? defaultFocus : '#archive-filter',
+    message: `${editing.name} archived. Its payment history is available under Archived.`,
+  });
+});
 element('subscription-form').addEventListener('submit', event => {
   event.preventDefault();
   const form = event.currentTarget;

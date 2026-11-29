@@ -21,7 +21,7 @@ export function openStore(path) {
   db.exec('BEGIN IMMEDIATE');
   try {
     const { user_version: version } = db.prepare('PRAGMA user_version').get();
-    if (version > 3) throw new Error('The database requires a newer Buji release.');
+    if (version > 4) throw new Error('The database requires a newer Buji release.');
     if (version === 0) {
       db.exec(`
         CREATE TABLE subscriptions (
@@ -74,6 +74,12 @@ export function openStore(path) {
         PRAGMA user_version = 3;
       `);
     }
+    if (version < 4) {
+      db.exec(`
+        ALTER TABLE subscriptions ADD COLUMN archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1));
+        PRAGMA user_version = 4;
+      `);
+    }
     db.exec('COMMIT');
   } catch (error) {
     db.exec('ROLLBACK');
@@ -82,7 +88,7 @@ export function openStore(path) {
   }
 
   const getSubscriptions = db.prepare(`
-    SELECT id, name, cycle, currency, amount_minor AS amountMinor, excluded, renewal_date AS renewalDate
+    SELECT id, name, cycle, currency, amount_minor AS amountMinor, excluded, renewal_date AS renewalDate, archived
     FROM subscriptions ORDER BY rowid
   `);
   const getSettings = db.prepare(`
@@ -96,8 +102,9 @@ export function openStore(path) {
   `);
   const subscriptionById = db.prepare('SELECT id, name FROM subscriptions WHERE id = ?');
   const exclusion = db.prepare('UPDATE subscriptions SET excluded = ? WHERE id = ?');
+  const archive = db.prepare('UPDATE subscriptions SET archived = ? WHERE id = ?');
   const remove = db.prepare('DELETE FROM subscriptions WHERE id = ?');
-  const reset = db.prepare('UPDATE subscriptions SET excluded = 0 WHERE excluded = 1');
+  const reset = db.prepare('UPDATE subscriptions SET excluded = 0 WHERE excluded = 1 AND archived = 0');
   const saveCurrency = db.prepare('UPDATE settings SET display_currency = ? WHERE id = 1');
   const saveBudget = db.prepare('UPDATE settings SET budget_minor = ?, budget_currency = ?, budget_period = ? WHERE id = 1');
   const getRates = db.prepare('SELECT date, usd, rwf FROM rates WHERE id = 1');
@@ -129,13 +136,14 @@ export function openStore(path) {
 
   return {
     dashboard: () => ({
-      subscriptions: getSubscriptions.all().map(row => ({ ...row, excluded: Boolean(row.excluded) })),
+      subscriptions: getSubscriptions.all().map(row => ({ ...row, excluded: Boolean(row.excluded), archived: Boolean(row.archived) })),
       settings: getSettings.get(),
     }),
     add: ({ name, cycle, currency, amountMinor, renewalDate }) => insert.run(randomUUID(), name, cycle, currency, amountMinor, renewalDate ?? null),
     edit: (id, { name, cycle, currency, amountMinor, renewalDate }) =>
       update.run(name, cycle, currency, amountMinor, Number(renewalDate === undefined), renewalDate ?? null, id).changes,
     exclude: (id, excluded) => exclusion.run(Number(excluded), id).changes,
+    archive: (id, archived) => archive.run(Number(archived), id).changes,
     remove: id => remove.run(id).changes,
     reset: () => reset.run(),
     saveCurrency: currency => saveCurrency.run(currency),

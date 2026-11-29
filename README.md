@@ -50,8 +50,9 @@ To stop Buji and retain its database, run `docker compose stop` in the same fold
 
 ## How estimates work
 
-- Monthly estimates spread yearly bills over 12 months. Yearly estimates multiply monthly bills by 12. Unpriced items and conversions waiting for rates are flagged in the dashboard.
-- Open **Budget planner** from the tracker to set a monthly or yearly limit in any supported currency. Turn off **In plan** to strike out a subscription and remove its cost from the plan. The tracker shows your full recurring spending.
+- The banner's monthly estimate adds monthly bills. The yearly estimate shows 12 months of monthly bills plus yearly bills. The banner flags missing prices and conversions waiting for rates.
+- Open **Budget planner** to set a monthly or yearly limit in any supported currency. The monthly plan spreads yearly bills across 12 months. Turn off **In plan** to remove the subscription's cost from that plan.
+- Open a subscription's edit form and choose **Archive** when its billing stops. **Archived** keeps its payment history and lets you restore it. Estimates, plans, and upcoming renewals use active subscriptions.
 - The server fetches EUR-based rates from the [daily exchange-rate feed](https://github.com/fawazahmed0/exchange-api). It tries the dated jsDelivr feed if needed and keeps the newest valid rate set in SQLite. The dashboard shows the rate date and flags saved rates when the feed is stale or unreachable.
 - **Export JSON** downloads subscriptions, display settings, the budget, scenario switches, and saved rates. The `amountMinor` and `budgetMinor` fields are cents for USD and EUR and whole francs for RWF. `null` means no amount has been entered.
 - **Payments** shows the bank debits you recorded and the next expected charge for subscriptions with a renewal date. Enter the amount from your receipt in USD or EUR, plus the RWF debit from your bank, to see the effective exchange rate. You can compare it with the daily reference for the payment date or enter a rate yourself. The difference includes any costs reflected in the debit and may also reflect differences in timing between the payment and the reference.
