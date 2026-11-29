@@ -15,7 +15,8 @@
     <div class="shell header-inner">
       <a class="brand" href="/"><img src="/assets/images/brand.svg" width="38" height="38" alt=""><span>buji<span class="brand-dot">.</span></span></a>
       <div class="header-actions">
-        <button id="export" class="button button-quiet" type="button" disabled><svg aria-hidden="true"><use href="/assets/images/icons.svg#download"></use></svg> Export JSON</button>
+        <a class="button button-quiet" href="/payments"><svg aria-hidden="true"><use href="/assets/images/icons.svg#calendar"></use></svg> Payments</a>
+        <button id="export" class="button button-quiet export-link" type="button" aria-label="Export JSON" title="Export JSON" disabled><svg aria-hidden="true"><use href="/assets/images/icons.svg#download"></use></svg><span>Export JSON</span></button>
         <a class="button button-quiet account" href="https://login.haguma.com/" aria-label="Manage your Gatekeeper session" title="Gatekeeper"><svg aria-hidden="true"><use href="/assets/images/icons.svg#lock"></use></svg><span>Gatekeeper</span></a>
       </div>
     </div>
@@ -92,6 +93,8 @@
       <label for="name">Subscription name</label><input id="name" name="name" maxlength="80" required autofocus placeholder="e.g. Cloud storage">
       <div class="form-row"><div><label for="amount">Recurring price</label><input id="amount" name="amount" inputmode="decimal" placeholder="Optional" maxlength="13"></div><div><label for="currency">Currency</label><select id="currency" name="currency"><option>RWF</option><option>USD</option><option>EUR</option></select></div></div>
       <label for="cycle">Billing cycle</label><select id="cycle" name="cycle"><option value="monthly">Monthly</option><option value="yearly">Yearly</option></select>
+      <label for="renewal-date">Renewal date <span class="optional">(optional)</span></label><input id="renewal-date" name="renewalDate" type="date" aria-describedby="renewal-help">
+      <p id="renewal-help" class="form-help">Use a known charge date to project future renewals.</p>
       <p class="form-error" role="alert" hidden></p>
       <div class="dialog-actions"><button id="ask-remove" type="button" class="text-button danger" hidden>Delete</button><button type="button" class="button button-secondary" data-close>Cancel</button><button type="submit" class="button button-primary">Save subscription</button></div>
     </form>

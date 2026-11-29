@@ -24,6 +24,36 @@ export function convert(amount, source, target, rates) {
   return (amount / rates.eur[source]) * rates.eur[target];
 }
 
+export function cardComparison({ amountMinor, currency, rwfPaid, referenceRate }) {
+  if (currency === 'RWF' || amountMinor <= 0 || rwfPaid === null) return null;
+  const amount = amountMinor / minorFactor(currency);
+  const effectiveRate = rwfPaid / amount;
+  if (!referenceRate) return { effectiveRate, expected: null, difference: null, markup: null };
+  const expected = amount * referenceRate;
+  const difference = rwfPaid - expected;
+  const markup = difference / expected;
+  if (!Number.isFinite(markup)) return { effectiveRate, expected: null, difference: null, markup: null };
+  return { effectiveRate, expected, difference, markup };
+}
+
+export function summarizeCardComparisons(payments) {
+  const groups = new Map();
+  for (const payment of payments) {
+    const comparison = cardComparison(payment);
+    if (!comparison || comparison.expected === null) continue;
+    const source = payment.referenceSource;
+    const group = groups.get(source) ?? { count: 0, expected: 0, difference: 0 };
+    group.count++;
+    group.expected += comparison.expected;
+    group.difference += comparison.difference;
+    groups.set(source, group);
+  }
+  return Array.from(groups, ([source, group]) => ({
+    source, count: group.count, averageDifference: group.difference / group.count,
+    markup: group.difference / group.expected,
+  }));
+}
+
 export function totals(subscriptions, currency, rates, period) {
   let amount = 0;
   let missing = 0;

@@ -3,10 +3,11 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { createRateService } from '../backend/rates.js';
+import { createRateService, readDailyRates } from '../backend/rates.js';
 import { createApp } from '../backend/server.js';
 import { openStore } from '../backend/store.js';
-import { convert, toMinor, totals } from '../frontend/assets/js/money.js';
+import { cardComparison, convert, summarizeCardComparisons, toMinor, totals } from '../frontend/assets/js/money.js';
+import { nextRenewal } from '../frontend/assets/js/renewals.js';
 
 const exchange = { date: '2026-11-29', eur: { EUR: 1, USD: 1.1, RWF: 1650 } };
 
@@ -26,6 +27,40 @@ test('monthly and yearly estimates preserve billing cycles and handle unavailabl
   assert.equal(toMinor('12,5', 'EUR'), 1250);
   assert.equal(toMinor('100000', 'RWF'), 100000);
   assert.throws(() => toMinor('2.5', 'RWF'));
+});
+
+test('payment comparisons use the actual debit and annual renewals keep their anchor', () => {
+  assert.deepEqual(cardComparison({ amountMinor: 1000, currency: 'USD', rwfPaid: 15600, referenceRate: 1500 }), {
+    effectiveRate: 1560, expected: 15000, difference: 600, markup: 0.04,
+  });
+  assert.equal(cardComparison({ amountMinor: 15600, currency: 'RWF', rwfPaid: null, referenceRate: null }), null);
+  assert.equal(nextRenewal('2025-01-31', 'monthly', '2026-02-01'), '2026-02-28');
+  assert.equal(nextRenewal('2025-01-31', 'monthly', '2026-02-01', new Set(['2026-02-28'])), '2026-03-31');
+  assert.equal(nextRenewal('2024-02-29', 'yearly', '2027-03-01'), '2028-02-29');
+});
+
+test('subscription comparisons weight percentages by reference cost and group separate benchmarks', () => {
+  const compared = [
+    { amountMinor: 1000, currency: 'USD', rwfPaid: 15600, referenceRate: 1500, referenceSource: 'daily' },
+    { amountMinor: 2000, currency: 'EUR', rwfPaid: 31000, referenceRate: 1600, referenceSource: 'daily' },
+    { amountMinor: 1000, currency: 'USD', rwfPaid: 15600, referenceRate: 1550, referenceSource: 'entered' },
+    { amountMinor: 15000, currency: 'RWF', rwfPaid: null, referenceRate: null },
+    { amountMinor: 1000, currency: 'USD', rwfPaid: 15600, referenceRate: null },
+  ];
+  assert.deepEqual(summarizeCardComparisons(compared), [
+    { source: 'daily', count: 2, averageDifference: -200, markup: -400 / 47000 },
+    { source: 'entered', count: 1, averageDifference: 100, markup: 100 / 15500 },
+  ]);
+});
+
+test('historical reference lookups reject a response dated for another day', async () => {
+  const called = [];
+  const rates = await readDailyRates('2026-09-18', async url => {
+    called.push(url);
+    return Response.json({ date: called.length === 1 ? '2026-09-17' : '2026-09-18', eur: { usd: 1.1, rwf: 1650 } });
+  });
+  assert.equal(called.length, 2);
+  assert.equal(convert(1, 'USD', 'RWF', rates), 1500);
 });
 
 test('dated feed updates stale data and an outage preserves rates across a database restart', async t => {
@@ -98,18 +133,38 @@ test('protected API saves subscriptions, budget and scenario, and exports them',
   const added = await api('subscriptions', 'POST', record);
   assert.equal(added.status, 201);
   const { id } = (await added.json()).subscriptions.at(-1);
+  assert.equal((await api(`subscriptions/${id}`, 'PUT', { ...record, amountMinor: 2500, renewalDate: '2026-12-18' })).status, 200);
   assert.equal((await api(`subscriptions/${id}`, 'PUT', { ...record, amountMinor: 2500 })).status, 200);
   assert.equal((await api(`subscriptions/${id}/exclusion`, 'PUT', { excluded: true })).status, 200);
   assert.equal((await api('settings/currency', 'PUT', { displayCurrency: 'EUR' })).status, 200);
   assert.equal((await api('settings/budget', 'PUT', { budgetMinor: 100000, budgetCurrency: 'RWF', budgetPeriod: 'monthly' })).status, 200);
+  const imported = { type: 'buji-payment-import', payments: [
+    { importKey: 'test:B6', name: record.name, paidOn: '2025-12-18', currency: 'RWF', amountMinor: 15000 },
+    { importKey: 'test:E8', name: 'A legacy payment', paidOn: '2026-02-01', currency: 'RWF', amountMinor: 200 },
+  ] };
+  const importedResponse = await (await api('payments/import', 'POST', imported)).json();
+  assert.equal(importedResponse.added, 2);
+  const bankDebit = importedResponse.payments.find(payment => payment.name === record.name);
+  assert.equal(bankDebit.subscriptionId, id);
+  const converted = await api(`payments/${bankDebit.id}`, 'PUT', {
+    paidOn: bankDebit.paidOn, currency: 'USD', amountMinor: 1000, rwfPaid: bankDebit.amountMinor, referenceRate: 1450, referenceSource: 'daily',
+  });
+  assert.equal(converted.status, 200);
+  assert.equal((await (await api('payments/import', 'POST', imported)).json()).skipped, 2);
+  const card = { subscriptionId: id, paidOn: '2026-01-18', currency: 'EUR', amountMinor: 1000, rwfPaid: 16000, referenceRate: 1500, referenceSource: 'entered', scheduledFor: '2026-02-18' };
+  assert.equal((await api('payments', 'POST', card)).status, 201);
+  assert.equal((await api('payments', 'POST', card)).status, 409);
 
   const downloaded = await api('export');
   assert.match(downloaded.headers.get('Content-Disposition'), /buji-subscriptions\.json/);
   const exported = await downloaded.json();
-  assert.deepEqual(exported.subscriptions.at(-1), { ...record, amountMinor: 2500, id, excluded: true });
+  assert.deepEqual(exported.subscriptions.at(-1), { ...record, amountMinor: 2500, id, excluded: true, renewalDate: '2026-12-18' });
+  assert.equal(exported.payments.length, 3);
+  assert.equal(exported.payments.find(payment => payment.id === bankDebit.id).rwfPaid, 15000);
   assert.equal(exported.settings.budgetMinor, 100000);
   assert.equal(exported.settings.displayCurrency, 'EUR');
   assert.equal((await (await api('scenario/reset', 'POST')).json()).subscriptions.at(-1).excluded, false);
   assert.equal((await api(`subscriptions/${id}`, 'DELETE')).status, 200);
   assert.equal((await (await api('dashboard')).json()).subscriptions.length, 8);
+  assert.ok((await (await api('payments')).json()).payments.every(payment => payment.subscriptionId === null));
 });

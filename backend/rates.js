@@ -17,6 +17,15 @@ async function readFeed(url, today, fetchRates) {
   }
 }
 
+export async function readDailyRates(date, fetchRates = fetch) {
+  const urls = [dated(date), `https://${date}.currency-api.pages.dev/v1/currencies/eur.json`];
+  for (const url of urls) {
+    const rates = await readFeed(url, date, fetchRates);
+    if (rates?.date === date) return { date, eur: { EUR: 1, USD: rates.usd, RWF: rates.rwf } };
+  }
+  return null;
+}
+
 export function createRateService(store, fetchRates = fetch, now = Date.now) {
   let inFlight;
   let nextAttempt = 0;

@@ -3,10 +3,11 @@ import { createReadStream } from 'node:fs';
 import { createServer } from 'node:http';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { openStore } from './store.js';
-import { createRateService } from './rates.js';
+import { createRateService, readDailyRates } from './rates.js';
 
 const currencies = ['RWF', 'USD', 'EUR'];
 const periods = ['monthly', 'yearly'];
+const dateFormat = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Kigali', year: 'numeric', month: '2-digit', day: '2-digit' });
 const types = new Map([
   ['html', 'text/html; charset=utf-8'], ['css', 'text/css; charset=utf-8'],
   ['js', 'text/javascript; charset=utf-8'], ['svg', 'image/svg+xml'],
@@ -25,7 +26,7 @@ function json(response, body, status = 200) {
   response.end(JSON.stringify(body));
 }
 
-async function readJson(request) {
+async function readJson(request, limit = 4096) {
   if (request.headers['content-type']?.split(';')[0] !== 'application/json') {
     throw new RequestError(415, 'Send a JSON request.');
   }
@@ -33,7 +34,7 @@ async function readJson(request) {
   let size = 0;
   for await (const chunk of request.iterator({ destroyOnReturn: false })) {
     size += chunk.length;
-    if (size > 4096) {
+    if (size > limit) {
       request.resume();
       throw new RequestError(413, 'Request is too large.');
     }
@@ -53,7 +54,13 @@ function validAmount(amount, currency) {
   return Number.isSafeInteger(amount) && amount >= 0 && amount <= maximum;
 }
 
-function subscriptionFields({ name, cycle, currency, amountMinor }) {
+function validDate(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const time = Date.parse(value);
+  return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value;
+}
+
+function subscriptionFields({ name, cycle, currency, amountMinor, renewalDate }) {
   const trimmed = typeof name === 'string' ? name.trim() : '';
   if (!trimmed || trimmed.length > 80) throw new RequestError(400, 'Enter a name of up to 80 characters.');
   if (!periods.includes(cycle)) throw new RequestError(400, 'Choose monthly or yearly billing.');
@@ -61,13 +68,44 @@ function subscriptionFields({ name, cycle, currency, amountMinor }) {
     || (amountMinor !== null && (!currency || !validAmount(amountMinor, currency)))) {
     throw new RequestError(400, 'Enter a valid price and currency.');
   }
-  return { name: trimmed, cycle, currency, amountMinor };
+  if (renewalDate != null && !validDate(renewalDate)) throw new RequestError(400, 'Enter a valid renewal date.');
+  return { name: trimmed, cycle, currency, amountMinor, renewalDate };
+}
+
+function paymentFields({ paidOn, currency, amountMinor, rwfPaid = null, referenceRate = null, referenceSource = null }) {
+  if (!validDate(paidOn) || paidOn > dateFormat.format(new Date())) throw new RequestError(400, 'Choose the date the payment was made.');
+  if (!currencies.includes(currency) || !validAmount(amountMinor, currency)) {
+    throw new RequestError(400, 'Enter a valid payment amount and currency.');
+  }
+  if (rwfPaid !== null && (currency === 'RWF' || !validAmount(rwfPaid, 'RWF'))) {
+    throw new RequestError(400, 'Enter a whole RWF amount for the bank debit.');
+  }
+  if (referenceRate !== null && (currency === 'RWF' || !Number.isFinite(referenceRate)
+    || referenceRate <= 0 || referenceRate > 1_000_000 || !['daily', 'entered'].includes(referenceSource))) {
+    throw new RequestError(400, 'Enter a positive reference rate for the foreign charge.');
+  }
+  return { paidOn, currency, amountMinor, rwfPaid, referenceRate, referenceSource: referenceRate === null ? null : referenceSource };
+}
+
+function importFields(body) {
+  const { type, payments } = body;
+  if (type !== 'buji-payment-import' || !Array.isArray(payments) || !payments.length || payments.length > 250) {
+    throw new RequestError(400, 'Choose a Buji payment import file with up to 250 entries.');
+  }
+  return payments.map((record, index) => {
+    const name = typeof record?.name === 'string' ? record.name.trim() : '';
+    const importKey = record?.importKey;
+    if (!name || name.length > 80 || typeof importKey !== 'string' || !/^[\w:.-]{1,100}$/.test(importKey)) {
+      throw new RequestError(400, `Entry ${index + 1} needs a payment name and import ID.`);
+    }
+    return { name, importKey, ...paymentFields(record) };
+  });
 }
 
 function serveStatic(request, response, path) {
-  const file = path === '/' || path === '/planner' ? 'index.html' : path.slice(1);
+  const file = path === '/' || path === '/planner' ? 'index.html' : path === '/payments' ? 'payments.html' : path.slice(1);
   const type = types.get(file.split('.').at(-1));
-  if ((file !== 'index.html' && !/^assets\/(css|js|images)\/[\w-]+\.[a-z]+$/.test(file)) || !type) {
+  if ((!['index.html', 'payments.html'].includes(file) && !/^assets\/(css|js|images)\/[\w-]+\.[a-z]+$/.test(file)) || !type) {
     throw new RequestError(404, 'Page not found.');
   }
   if (!['GET', 'HEAD'].includes(request.method)) throw new RequestError(405, 'Method not allowed.');
@@ -92,7 +130,7 @@ function matchesSecret(header, expected) {
   return supplied.length === expected.length && timingSafeEqual(supplied, expected);
 }
 
-export function createApp({ store, getRates, appOrigin, ingressKey = '' }) {
+export function createApp({ store, getRates, getDailyRates = readDailyRates, appOrigin, ingressKey = '' }) {
   const secret = Buffer.from(ingressKey);
 
   async function route(request, response) {
@@ -106,10 +144,44 @@ export function createApp({ store, getRates, appOrigin, ingressKey = '' }) {
     if (method !== 'GET' && headers.origin !== appOrigin) throw new RequestError(403, 'Open Buji to make changes.');
 
     if (method === 'GET' && path === '/api/v1/dashboard') return json(response, store.dashboard());
+    if (method === 'GET' && path === '/api/v1/payments') {
+      return json(response, { ...store.dashboard(), payments: store.payments() });
+    }
     if (method === 'GET' && path === '/api/v1/rates') return json(response, await getRates());
+    if (method === 'GET' && path.startsWith('/api/v1/rates/')) {
+      const date = path.slice('/api/v1/rates/'.length);
+      if (!validDate(date) || date > dateFormat.format(new Date())) throw new RequestError(400, 'Choose a valid payment date.');
+      const rates = await getDailyRates(date);
+      if (!rates) throw new RequestError(404, 'The daily reference rate is unavailable for this date.');
+      return json(response, rates);
+    }
     if (method === 'GET' && path === '/api/v1/export') {
       response.setHeader('Content-Disposition', 'attachment; filename="buji-subscriptions.json"');
-      return json(response, { version: 1, exportedAt: new Date().toISOString(), ...store.dashboard(), rates: store.getRates() });
+      return json(response, { version: 1, exportedAt: new Date().toISOString(), ...store.dashboard(), payments: store.payments(), rates: store.getRates() });
+    }
+    if (method === 'POST' && path === '/api/v1/payments/import') {
+      const payments = importFields(await readJson(request, 65_536));
+      const added = store.importPayments(payments);
+      return json(response, { added, skipped: payments.length - added, payments: store.payments() });
+    }
+    if (method === 'POST' && path === '/api/v1/payments') {
+      const body = await readJson(request);
+      const payment = paymentFields(body);
+      const subscription = typeof body.subscriptionId === 'string' ? store.subscriptionById(body.subscriptionId) : null;
+      if (!subscription) throw new RequestError(400, 'Choose a subscription for this payment.');
+      const scheduledFor = body.scheduledFor ?? null;
+      if (scheduledFor !== null && !validDate(scheduledFor)) throw new RequestError(400, 'The scheduled charge date is invalid.');
+      if (scheduledFor && store.hasScheduledPayment(subscription.id, scheduledFor)) {
+        throw new RequestError(409, 'This expected charge already has a payment.');
+      }
+      store.addPayment({ ...payment, name: subscription.name, subscriptionId: subscription.id, scheduledFor });
+      return json(response, { payments: store.payments() }, 201);
+    }
+    const paymentId = method === 'PUT' && path.match(/^\/api\/v1\/payments\/([\da-f-]{36})$/)?.[1];
+    if (paymentId) {
+      const changed = store.editPayment(paymentId, paymentFields(await readJson(request)));
+      if (!changed) throw new RequestError(404, 'This payment no longer exists.');
+      return json(response, { payments: store.payments() });
     }
     if (method === 'POST' && path === '/api/v1/subscriptions') {
       store.add(subscriptionFields(await readJson(request)));

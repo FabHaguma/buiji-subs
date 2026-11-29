@@ -1,4 +1,5 @@
 import { convert, formatMoney, minorFactor, toMinor, totals } from './money.js';
+import { request } from './api.js';
 
 const element = id => document.getElementById(id);
 const create = (tag, className, content) => {
@@ -45,20 +46,6 @@ if (planning) {
   element('workspace').classList.add('is-planning');
   element('plan-column').hidden = false;
   element('planner').hidden = false;
-}
-
-async function request(path, method = 'GET', body) {
-  const response = await fetch(`/api/v1/${path}`, {
-    method,
-    headers: body === undefined ? { Accept: 'application/json' } : { Accept: 'application/json', 'Content-Type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  if (response.status === 401) throw new Error('Your Gatekeeper session has expired. Reload Buji to sign in again.');
-  if (!response.ok) {
-    const payload = await response.json().catch(() => null);
-    throw new Error(payload?.error || 'Could not connect to Buji. Please try again.');
-  }
-  return response;
 }
 
 function showNotice(message, retry = false) {
@@ -138,7 +125,10 @@ function subscriptionRow(subscription) {
   tile.dataset.tone = tone;
   tile.append(icon(symbol));
   const identityText = create('div');
-  identityText.append(create('span', 'subscription-name', name), create('span', 'subscription-cycle', label[cycle]));
+  const history = create('a', 'subscription-name history-link', name);
+  history.href = `/payments?subscription=${encodeURIComponent(id)}`;
+  history.title = `View payment history for ${name}`;
+  identityText.append(history, create('span', 'subscription-cycle', label[cycle]));
   identity.append(tile, identityText);
 
   const price = amountMinor === null
@@ -257,6 +247,7 @@ function openSubscription(subscription, priceOnly = false) {
   form.elements.cycle.value = editing?.cycle ?? (filter === 'yearly' ? 'yearly' : 'monthly');
   form.elements.currency.value = editing?.currency ?? dashboard.settings.displayCurrency;
   form.elements.amount.value = editing?.amountMinor == null ? '' : editing.amountMinor / minorFactor(editing.currency);
+  form.elements.renewalDate.value = editing?.renewalDate ?? '';
   element('ask-remove').hidden = !editing;
   element('subscription-dialog').showModal();
   if (priceOnly) form.elements.amount.focus();
@@ -266,12 +257,14 @@ element('add').addEventListener('click', () => openSubscription());
 element('subscription-form').addEventListener('submit', event => {
   event.preventDefault();
   const form = event.currentTarget;
-  const { name, cycle, currency, amount } = form.elements;
+  const { name, cycle, currency, amount, renewalDate } = form.elements;
   const path = editing ? `subscriptions/${editing.id}` : 'subscriptions';
   try {
     const amountMinor = toMinor(amount.value, currency.value);
     const focus = editing ? `[data-id="${editing.id}"] .icon-button` : '#add';
-    void save(path, editing ? 'PUT' : 'POST', { name: name.value, cycle: cycle.value, currency: currency.value, amountMinor }, {
+    void save(path, editing ? 'PUT' : 'POST', {
+      name: name.value, cycle: cycle.value, currency: currency.value, amountMinor, renewalDate: renewalDate.value || null,
+    }, {
       form, focus, message: editing ? 'Subscription updated.' : 'Subscription added.',
     });
   } catch (error) {

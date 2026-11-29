@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#fff9f2">
+  <title>Buji · Payments</title>
+  <link rel="icon" href="/assets/images/brand.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/assets/css/styles.css">
+  <script type="module" src="/assets/js/payments.js"></script>
+</head>
+<body>
+  <header class="header">
+    <div class="shell header-inner">
+      <a class="brand" href="/"><img src="/assets/images/brand.svg" width="38" height="38" alt=""><span>buji<span class="brand-dot">.</span></span></a>
+      <div class="header-actions">
+        <a class="button button-quiet" href="/"><svg aria-hidden="true"><use href="/assets/images/icons.svg#layers"></use></svg> Subscriptions</a>
+        <a class="button button-quiet account" href="https://login.haguma.com/" aria-label="Manage your Gatekeeper session" title="Gatekeeper"><svg aria-hidden="true"><use href="/assets/images/icons.svg#lock"></use></svg><span>Gatekeeper</span></a>
+      </div>
+    </div>
+  </header>
+
+  <main class="shell main">
+    <section class="intro" aria-labelledby="page-title">
+      <div class="payments-intro">
+        <a id="all-payments" class="history-link" href="/payments" hidden>All payments</a>
+        <h1 id="page-title">Payments</h1><p id="payment-description">Review bank debits, compare exchange rates, and see upcoming renewals.</p>
+      </div>
+      <div class="intro-actions">
+        <button class="button button-secondary" id="import" type="button" disabled><svg aria-hidden="true"><use href="/assets/images/icons.svg#download"></use></svg> Import history</button>
+        <button class="button button-primary" id="record" type="button" disabled><svg aria-hidden="true"><use href="/assets/images/icons.svg#plus"></use></svg> Record payment</button>
+      </div>
+    </section>
+    <div id="payment-notice" class="notice" role="alert" hidden></div>
+    <div id="payments-layout" class="payments-layout">
+      <aside class="panel payments-upcoming" aria-labelledby="upcoming-title">
+        <div class="panel-heading"><div class="heading-icon"><svg aria-hidden="true"><use href="/assets/images/icons.svg#calendar"></use></svg></div><div><h2 id="upcoming-title">Upcoming</h2><p id="upcoming-status">Loading renewals…</p></div></div>
+        <ul id="upcoming-list" class="payment-list"></ul>
+        <p id="upcoming-rates" class="form-help" hidden></p>
+        <p class="form-help" id="schedule-help" hidden>Set a renewal date when editing a <a href="/">subscription</a> to see its next charge here.</p>
+      </aside>
+      <section class="panel" aria-labelledby="history-title">
+        <div class="panel-heading subscription-heading">
+          <div><h2 id="history-title">Payment history</h2><p id="history-status">Loading payments…</p></div>
+          <div class="month-filter"><label for="period-filter">Month</label><select id="period-filter"><option value="">All months</option></select></div>
+        </div>
+        <section id="comparison-summary" class="comparison-summary" aria-labelledby="comparison-title" hidden>
+          <h3 id="comparison-title">Exchange cost</h3>
+          <p id="comparison-coverage" class="form-help"></p>
+          <div id="comparison-groups" class="comparison-groups"></div>
+          <p id="comparison-method" class="form-help" hidden>Overall difference compares total bank debits with total reference cost.</p>
+        </section>
+        <ul id="payment-list" class="payment-list"></ul>
+        <p id="history-empty" class="empty" hidden></p>
+      </section>
+    </div>
+    <p id="payment-announcement" class="sr-only" role="status"></p>
+  </main>
+
+  <footer class="shell footer"><p>Built by <a href="https://www.tech.haguma.com/">HagumaTech</a></p></footer>
+
+  <dialog id="payment-dialog" aria-labelledby="payment-title">
+    <form id="payment-form">
+      <div class="dialog-heading"><h2 id="payment-title">Record a payment</h2><button type="button" class="icon-button" data-close aria-label="Close"><svg aria-hidden="true"><use href="/assets/images/icons.svg#close"></use></svg></button></div>
+      <div id="payment-choice"><label for="payment-subscription">Subscription</label><select id="payment-subscription" name="subscriptionId" required></select></div>
+      <p id="payment-name" class="payment-name" hidden></p>
+      <p id="sms-help" class="form-help" hidden>For a foreign charge, choose USD or EUR and enter the receipt amount. Buji carries the SMS amount into Bank debit in RWF.</p>
+      <label for="paid-on">Payment date</label><input id="paid-on" name="paidOn" type="date" required>
+      <div class="form-row"><div><label for="payment-amount">Charge amount</label><input id="payment-amount" name="amount" inputmode="decimal" maxlength="13" required></div><div><label for="payment-currency">Currency</label><select id="payment-currency" name="currency"><option>RWF</option><option>USD</option><option>EUR</option></select></div></div>
+      <div id="foreign-fields" hidden>
+        <label for="rwf-paid">Bank debit in RWF <span class="optional">(optional)</span></label><input id="rwf-paid" name="rwfPaid" inputmode="numeric" maxlength="9" placeholder="Amount from your SMS">
+        <label for="reference-rate" id="reference-label">Reference rate</label>
+        <div class="reference-input"><input id="reference-rate" name="referenceRate" inputmode="decimal" maxlength="16" aria-describedby="reference-help"><button class="button button-secondary" id="lookup-rate" type="button">Use daily rate</button></div>
+        <p id="reference-help" class="form-help">Optional. Compare with the daily rate or enter a rate from the <a href="https://www.visa.com/en-us/personal/travel/exchange-rate-calculator" target="_blank" rel="noopener noreferrer">Visa calculator</a>.</p>
+      </div>
+      <p id="fee-preview" class="fee-preview" role="status" hidden></p>
+      <p class="form-error" role="alert" hidden></p>
+      <div class="dialog-actions"><button type="button" class="button button-secondary" data-close>Cancel</button><button type="submit" class="button button-primary">Save payment</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="import-dialog" aria-labelledby="import-title">
+    <form id="import-form">
+      <div class="dialog-heading"><h2 id="import-title">Import payment history</h2><button type="button" class="icon-button" data-close aria-label="Close"><svg aria-hidden="true"><use href="/assets/images/icons.svg#close"></use></svg></button></div>
+      <label for="import-file">Buji payment import file</label><input type="file" id="import-file" accept=".json,application/json" required>
+      <p id="import-preview" class="form-help" role="status"></p>
+      <p class="form-error" role="alert" hidden></p>
+      <div class="dialog-actions"><button type="button" class="button button-secondary" data-close>Cancel</button><button type="submit" class="button button-primary" disabled>Import payments</button></div>
+    </form>
+  </dialog>
+</body>
+</html>
