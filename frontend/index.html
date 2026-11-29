@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f7f7fc">
+  <meta name="description" content="Manage subscriptions and plan your recurring spending with Buji.">
+  <title>Buji · Subscription tracker</title>
+  <link rel="icon" href="/assets/images/brand.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/assets/css/styles.css">
+  <script type="module" src="/assets/js/main.js"></script>
+</head>
+<body>
+  <header class="header">
+    <div class="shell header-inner">
+      <a class="brand" href="/"><img src="/assets/images/brand.svg" width="38" height="38" alt=""><span>buji<span class="brand-dot">.</span></span></a>
+      <div class="header-actions">
+        <button id="export" class="button button-quiet" type="button" disabled><svg aria-hidden="true"><use href="/assets/images/icons.svg#download"></use></svg> Export JSON</button>
+        <a class="button button-quiet account" href="https://login.haguma.com/" aria-label="Manage your Gatekeeper session" title="Gatekeeper"><svg aria-hidden="true"><use href="/assets/images/icons.svg#lock"></use></svg><span>Gatekeeper</span></a>
+      </div>
+    </div>
+  </header>
+
+  <main class="shell main">
+    <section class="intro" aria-labelledby="page-title">
+      <div><h1 id="page-title">Subscription tracker</h1><p>Keep track of recurring costs and see what fits your budget.</p></div>
+      <button id="add" type="button" class="button button-primary" disabled><svg aria-hidden="true"><use href="/assets/images/icons.svg#plus"></use></svg> Add subscription</button>
+    </section>
+
+    <section class="overview" aria-label="Recurring spending">
+      <div class="overview-art" aria-hidden="true"><i></i><i></i><i></i><b></b><b></b></div>
+      <div class="overview-totals">
+        <div class="metric"><span><svg aria-hidden="true"><use href="/assets/images/icons.svg#calendar"></use></svg> Monthly estimate</span><strong id="monthly-total">—</strong></div>
+        <div class="metric"><span><svg aria-hidden="true"><use href="/assets/images/icons.svg#repeat"></use></svg> Yearly estimate</span><strong id="yearly-total">—</strong></div>
+      </div>
+      <div class="overview-controls">
+        <label for="display-currency">Display currency</label>
+        <select id="display-currency" disabled><option value="RWF">RWF</option><option value="USD">USD</option><option value="EUR">EUR</option></select>
+      </div>
+      <div class="overview-meta"><span id="total-note">Yearly bills are spread across 12 months.</span><span id="rates" role="status">Checking exchange rates…</span></div>
+    </section>
+
+    <div id="page-error" class="notice" role="alert" hidden><span></span><button type="button" id="retry" class="text-button" hidden>Try again</button></div>
+    <div class="workspace">
+      <section class="panel subscriptions" aria-labelledby="subscriptions-title">
+        <div class="panel-heading subscription-heading">
+          <div><h2 id="subscriptions-title">Your subscriptions</h2><p id="subscription-count">Loading subscriptions…</p></div>
+          <div id="filters" class="filters" role="group" aria-label="Filter by billing cycle">
+            <button type="button" data-filter="all" aria-pressed="true">All</button>
+            <button type="button" data-filter="monthly" aria-pressed="false">Monthly</button>
+            <button type="button" data-filter="yearly" aria-pressed="false">Yearly</button>
+          </div>
+        </div>
+        <div class="list-head" aria-hidden="true"><span>Subscription</span><span>Recurring price</span><span>In plan</span><span></span></div>
+        <ul id="subscription-list" class="subscription-list" aria-label="Subscriptions"></ul>
+        <p id="empty" class="empty" hidden></p>
+      </section>
+
+      <aside class="panel planner" aria-labelledby="planner-title">
+        <div class="panel-heading planner-heading">
+          <div class="heading-icon"><svg aria-hidden="true"><use href="/assets/images/icons.svg#target"></use></svg></div>
+          <div><h2 id="planner-title">Budget planner</h2><p>Try a what-if spending plan.</p></div>
+        </div>
+        <div class="goal">
+          <div class="goal-heading"><span id="goal-label">Spending goal</span><button id="set-goal" type="button" class="text-button" disabled>Set goal</button></div>
+          <strong id="goal-value">—</strong>
+          <div id="goal-progress" hidden>
+            <progress id="progress" max="100" value="0" aria-label="Share of budget used"></progress>
+            <p id="goal-status"></p>
+          </div>
+        </div>
+        <dl class="scenario">
+          <div><dt id="planned-label">Planned monthly cost</dt><dd id="planned-cost">—</dd></div>
+          <div><dt id="savings-label">Monthly savings</dt><dd id="savings">—</dd></div>
+          <div><dt>Left out of plan</dt><dd id="excluded-count">—</dd></div>
+        </dl>
+        <div class="planner-tip"><svg aria-hidden="true"><use href="/assets/images/icons.svg#info"></use></svg><p>Switch off <strong>In plan</strong> to see how skipping a subscription changes your estimate.</p></div>
+        <button id="reset" type="button" class="button reset" disabled><svg aria-hidden="true"><use href="/assets/images/icons.svg#reset"></use></svg> Reset scenario</button>
+      </aside>
+    </div>
+  </main>
+
+  <footer class="shell footer"><p>Built by <a href="https://www.tech.haguma.com/">HagumaTech</a>, powered by <a href="https://www.webyacu.com/">WebYacu</a></p></footer>
+  <p id="announcement" class="sr-only" role="status"></p>
+
+  <dialog id="subscription-dialog" aria-labelledby="subscription-dialog-title">
+    <form id="subscription-form">
+      <div class="dialog-heading"><h2 id="subscription-dialog-title">Add subscription</h2><button type="button" class="icon-button" data-close aria-label="Close"><svg aria-hidden="true"><use href="/assets/images/icons.svg#close"></use></svg></button></div>
+      <label for="name">Subscription name</label><input id="name" name="name" maxlength="80" required autofocus placeholder="e.g. Cloud storage">
+      <div class="form-row"><div><label for="amount">Recurring price</label><input id="amount" name="amount" inputmode="decimal" placeholder="Optional" maxlength="13"></div><div><label for="currency">Currency</label><select id="currency" name="currency"><option>RWF</option><option>USD</option><option>EUR</option></select></div></div>
+      <label for="cycle">Billing cycle</label><select id="cycle" name="cycle"><option value="monthly">Monthly</option><option value="yearly">Yearly</option></select>
+      <p class="form-error" role="alert" hidden></p>
+      <div class="dialog-actions"><button id="ask-remove" type="button" class="text-button danger" hidden>Delete</button><button type="button" class="button button-secondary" data-close>Cancel</button><button type="submit" class="button button-primary">Save subscription</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="budget-dialog" aria-labelledby="budget-dialog-title">
+    <form id="budget-form">
+      <div class="dialog-heading"><h2 id="budget-dialog-title">Set a spending goal</h2><button type="button" class="icon-button" data-close aria-label="Close"><svg aria-hidden="true"><use href="/assets/images/icons.svg#close"></use></svg></button></div>
+      <div class="form-row"><div><label for="budget-amount">Budget limit</label><input id="budget-amount" name="amount" inputmode="decimal" required autofocus maxlength="13" placeholder="e.g. 100000"></div><div><label for="budget-currency">Currency</label><select id="budget-currency" name="currency"><option>RWF</option><option>USD</option><option>EUR</option></select></div></div>
+      <label for="budget-period">Budget period</label><select id="budget-period" name="period"><option value="monthly">Monthly</option><option value="yearly">Yearly</option></select>
+      <p class="form-error" role="alert" hidden></p>
+      <div class="dialog-actions"><button id="clear-goal" type="button" class="text-button danger" hidden>Remove goal</button><button type="button" class="button button-secondary" data-close>Cancel</button><button type="submit" class="button button-primary">Save goal</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="delete-dialog" aria-labelledby="delete-title">
+    <form id="delete-form">
+      <div class="dialog-heading"><h2 id="delete-title">Delete subscription?</h2><button type="button" class="icon-button" data-close aria-label="Close"><svg aria-hidden="true"><use href="/assets/images/icons.svg#close"></use></svg></button></div>
+      <p id="delete-description"></p><p class="form-error" role="alert" hidden></p>
+      <div class="dialog-actions"><button type="button" class="button button-secondary" autofocus data-close>Cancel</button><button type="submit" class="button button-danger">Delete subscription</button></div>
+    </form>
+  </dialog>
+</body>
+</html>

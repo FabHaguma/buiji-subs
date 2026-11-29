@@ -1,0 +1,24 @@
+# Merge this site block into the mounted Caddyfile. Keep real keys private.
+buji.haguma.com {
+    route {
+        forward_auth backend_gatekeeper:4000 {
+            uri /auth/verify
+            header_up X-Gatekeeper-Proxy-Key PASTE_EXISTING_GATEKEEPER_PROXY_AUTH_SECRET_HERE
+            header_up X-Forwarded-Proto {scheme}
+            header_up X-Forwarded-Host {hostport}
+            header_up X-Forwarded-Uri {orig_uri}
+            header_up X-Forwarded-Method {orig_method}
+            header_up X-Forwarded-For {remote_host}
+            transport http {
+                dial_timeout 3s
+                response_header_timeout 5s
+            }
+        }
+
+        reverse_proxy frontend_buiji_subs:80 {
+            header_up -Cookie
+            header_up -X-Gatekeeper-Proxy-Key
+            header_up X-Buji-Ingress-Key PASTE_BUJI_INGRESS_KEY_HERE
+        }
+    }
+}

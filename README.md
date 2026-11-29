@@ -1,1 +1,57 @@
-# buiji-subs
+# Buji
+
+Buji tracks recurring expenses in RWF, USD and EUR. It starts with the five monthly subscriptions and three yearly domains you listed. Enter each actual price and billing currency using **Set price**.
+
+## Local preview
+
+Run from this checkout with Node.js 22.13 or newer in the Node 22 line. Open [the local preview](http://127.0.0.1:3000) and select **Set price** on a subscription.
+
+```sh
+npm run dev
+```
+
+The localhost preview uses its own SQLite database in `data/` and opens directly. The production domain uses Gatekeeper for all public requests. The local app has no packages to install. Run `npm test` for the native tests.
+
+## VPS update
+
+The production domain is `buji.haguma.com`. Caddy should use `frontend_buiji_subs:80` on the existing `caddy_network`. Run these on the VPS from your Buji checkout after completing the first-time setup below.
+
+```sh
+git pull --ff-only origin main &&
+export BUJI_RELEASE=$(git rev-parse --short HEAD) &&
+docker compose config --quiet &&
+docker compose up -d --build
+```
+
+To stop Buji and retain its database, run `docker compose stop` in the same folder. To restart the same containers, run `docker compose start`.
+
+### First-time setup
+
+1. Clone [the GitHub repo](https://github.com/FabHaguma/buiji-subs) into your chosen folder on the VPS. In the checkout, copy `.env.example` to `.env`. Generate one Buji-only key with `openssl rand -hex 32` and put it on the `BUJI_INGRESS_KEY` line. Keep `.env` private. Run the VPS update commands above.
+2. In your Gatekeeper checkout on the VPS, append the following object to the existing `PROTECTED_APPS` JSON array in `backend/.env`. Keep the other registered apps and the existing `haguma.com` cookie domain. Apply the Gatekeeper configuration from that checkout.
+
+   ```json
+   {"id":"buji","name":"Buji","url":"https://buji.haguma.com"}
+   ```
+
+   ```sh
+   docker compose --env-file backend/.env -f compose.production.yaml config --quiet &&
+     docker compose --env-file backend/.env -f compose.production.yaml up -d backend_gatekeeper
+   ```
+
+3. Use `docker inspect caddy_proxy --format '{{range .Mounts}}{{println .Source .Destination}}{{end}}'` to locate the mounted Caddyfile. Merge only the [Buji site block](deploy/Caddyfile.buji.example) into that file. Use the existing Gatekeeper `PROXY_AUTH_SECRET` for the first placeholder and the new Buji `.env` key for the second. Edit the actual file on the VPS and keep both keys private. Validate, then reload using the Caddy container shown in the existing VPS configuration.
+
+   ```sh
+   docker exec caddy_proxy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile &&
+     docker exec caddy_proxy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
+   ```
+
+4. Open [buji.haguma.com](https://buji.haguma.com/) in a private browser window. It should redirect to Gatekeeper and return to Buji after sign-in. From the checkout, use `docker compose ps` and `docker compose logs --tail=60` if the page fails to load.
+
+## How estimates work
+
+- Monthly estimates spread yearly bills over 12 months. Yearly estimates multiply monthly bills by 12. Unpriced items and conversions waiting for rates are flagged in the dashboard.
+- A budget can use any supported currency and either period. Turn off **In plan** to strike out a subscription and remove its cost from the plan. The top estimates still show your full recurring spending.
+- The server fetches EUR-based rates from the [daily exchange-rate feed](https://github.com/fawazahmed0/exchange-api). It tries the dated jsDelivr feed if needed and keeps the newest valid rate set in SQLite. The dashboard shows the rate date and flags saved rates when the feed is stale or unreachable.
+- **Export JSON** downloads subscriptions, display settings, the budget, scenario switches, and saved rates. The `amountMinor` and `budgetMinor` fields are cents for USD and EUR and whole francs for RWF. `null` means no amount has been entered.
+- The Compose volume `buiji-subs_buji_data` contains the SQLite database. Back up the full volume with the backend service stopped, or use a SQLite-aware backup while it runs. `docker compose stop` retains the volume.

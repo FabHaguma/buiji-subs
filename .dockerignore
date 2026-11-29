@@ -1,0 +1,8 @@
+**
+!package.json
+!backend/
+!backend/*.js
+!frontend/
+!frontend/**
+!deploy/
+!deploy/nginx.conf

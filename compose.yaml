@@ -1,0 +1,44 @@
+name: buiji-subs
+
+services:
+  backend_buiji_subs:
+    image: backend_buiji_subs:${BUJI_RELEASE:-1.0.0}
+    build:
+      context: .
+      target: backend
+    environment:
+      APP_ORIGIN: https://buji.haguma.com
+      BUJI_INGRESS_KEY: ${BUJI_INGRESS_KEY:?Set BUJI_INGRESS_KEY in .env}
+    volumes:
+      - buji_data:/data
+    networks: [app_net]
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:3000/health').then(r => { if (!r.ok) process.exit(1); }).catch(() => process.exit(1))"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+
+  frontend_buiji_subs:
+    image: frontend_buiji_subs:${BUJI_RELEASE:-1.0.0}
+    build:
+      context: .
+      target: frontend
+    depends_on:
+      backend_buiji_subs:
+        condition: service_healthy
+    networks: [app_net, caddy_network]
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD, wget, -qO, /dev/null, http://127.0.0.1/health]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+
+networks:
+  app_net: {}
+  caddy_network:
+    external: true
+
+volumes:
+  buji_data: {}

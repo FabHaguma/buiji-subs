@@ -1,0 +1,380 @@
+import { convert, formatMoney, minorFactor, toMinor, totals } from './money.js';
+
+const element = id => document.getElementById(id);
+const create = (tag, className, content) => {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (content !== undefined) node.textContent = content;
+  return node;
+};
+const dateFormat = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeZone: 'UTC' });
+const label = { monthly: 'Monthly', yearly: 'Yearly' };
+const starterIcons = new Map([
+  ['MTN Internet', ['wifi', 'amber']], ['GoogleOne', ['cloud', 'blue']],
+  ['DeluxHost - VPS', ['server', 'pink']], ['GitHub Copilot', ['code', 'green']],
+  ['ChatGPT', ['spark', 'aqua']],
+]);
+
+let dashboard;
+let exchangeRates = null;
+let filter = 'all';
+let saving = false;
+let editing;
+let deleting;
+let noticeTimer;
+
+function icon(name) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  const use = document.createElementNS(svg.namespaceURI, 'use');
+  svg.setAttribute('aria-hidden', 'true');
+  use.setAttribute('href', `/assets/images/icons.svg#${name}`);
+  svg.append(use);
+  return svg;
+}
+
+async function request(path, method = 'GET', body) {
+  const response = await fetch(`/api/v1/${path}`, {
+    method,
+    headers: body === undefined ? { Accept: 'application/json' } : { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (response.status === 401) throw new Error('Your Gatekeeper session has expired. Reload Buji to sign in again.');
+  if (!response.ok) {
+    const payload = await response.json().catch(() => null);
+    throw new Error(payload?.error || 'Could not connect to Buji. Please try again.');
+  }
+  return response;
+}
+
+function showNotice(message, retry = false) {
+  clearTimeout(noticeTimer);
+  element('page-error').querySelector('span').textContent = message;
+  element('retry').hidden = !retry;
+  element('page-error').hidden = false;
+  if (!retry) noticeTimer = setTimeout(() => { element('page-error').hidden = true; }, 12_000);
+}
+
+function setFormError(form, message = '') {
+  const error = form.querySelector('.form-error');
+  error.textContent = message;
+  error.hidden = !message;
+}
+
+async function save(path, method, body, { form, focus, message } = {}) {
+  if (saving) return;
+  saving = true;
+  const buttons = form ? [...form.querySelectorAll('button')] : [];
+  for (const button of buttons) button.disabled = true;
+  element('page-error').hidden = true;
+  if (form) setFormError(form);
+  try {
+    dashboard = await (await request(path, method, body)).json();
+    if (form) form.closest('dialog').close();
+    render();
+    if (focus) (document.querySelector(focus) || element('add')).focus();
+    if (message) element('announcement').textContent = message;
+  } catch (error) {
+    if (form) setFormError(form, error.message);
+    else {
+      render();
+      if (focus) document.querySelector(focus)?.focus();
+      showNotice(error.message);
+    }
+  } finally {
+    for (const button of buttons) button.disabled = false;
+    saving = false;
+  }
+}
+
+function describeTotal(result, currency) {
+  const formatted = formatMoney(result.amount, currency);
+  return result.amount !== null && result.missing ? `${formatted}*` : formatted;
+}
+
+function subscriptionRow(subscription) {
+  const { id, name, cycle, amountMinor, currency, excluded } = subscription;
+  const row = create('li', 'subscription-row');
+  row.dataset.id = id;
+  row.dataset.excluded = excluded;
+  const [symbol, tone] = starterIcons.get(name) || (name.includes('.') ? ['globe', 'violet'] : ['layers', 'blue']);
+  const identity = create('div', 'subscription-identity');
+  const tile = create('span', 'subscription-icon');
+  tile.dataset.tone = tone;
+  tile.append(icon(symbol));
+  const identityText = create('div');
+  identityText.append(create('span', 'subscription-name', name), create('span', 'subscription-cycle', label[cycle]));
+  identity.append(tile, identityText);
+
+  const price = amountMinor === null
+    ? create('button', 'missing-price', 'Set price')
+    : create('span', 'price', formatMoney(amountMinor / minorFactor(currency), currency));
+  if (amountMinor === null) {
+    price.type = 'button';
+    price.setAttribute('aria-label', `Set price for ${name}`);
+    price.addEventListener('click', () => openSubscription(subscription, true));
+  }
+
+  const toggle = create('label', 'switch');
+  const checkbox = create('input');
+  checkbox.type = 'checkbox';
+  checkbox.checked = !excluded;
+  checkbox.setAttribute('role', 'switch');
+  checkbox.setAttribute('aria-label', `Include ${name} in plan`);
+  checkbox.addEventListener('change', () => {
+    if (saving) {
+      checkbox.checked = !excluded;
+      return;
+    }
+    const include = checkbox.checked;
+    checkbox.disabled = true;
+    void save(`subscriptions/${id}/exclusion`, 'PUT', { excluded: !include }, {
+      focus: `[data-id="${id}"] input`, message: `${name} ${include ? 'included in' : 'left out of'} the plan.`,
+    });
+  });
+  toggle.append(checkbox, create('span'));
+
+  const edit = create('button', 'icon-button');
+  edit.type = 'button';
+  edit.setAttribute('aria-label', `Edit ${name}`);
+  edit.title = 'Edit subscription';
+  edit.append(icon('edit'));
+  edit.addEventListener('click', () => openSubscription(subscription));
+  row.append(identity, price, toggle, edit);
+  return row;
+}
+
+function renderSubscriptions() {
+  const { subscriptions } = dashboard;
+  const monthly = subscriptions.filter(subscription => subscription.cycle === 'monthly').length;
+  const yearly = subscriptions.length - monthly;
+  element('subscription-count').textContent = `${monthly} monthly · ${yearly} yearly`;
+  const visible = filter === 'all' ? subscriptions : subscriptions.filter(subscription => subscription.cycle === filter);
+  element('subscription-list').replaceChildren(...visible.map(subscriptionRow));
+  element('empty').hidden = Boolean(visible.length);
+  element('empty').textContent = subscriptions.length ? `No ${filter} subscriptions.` : 'Add a subscription to start tracking your costs.';
+}
+
+function renderPlanner(kept, excluded) {
+  const { displayCurrency, budgetMinor, budgetCurrency, budgetPeriod } = dashboard.settings;
+  const hasGoal = budgetMinor !== null;
+  const period = hasGoal ? budgetPeriod : 'monthly';
+  const planned = totals(kept, displayCurrency, exchangeRates, period);
+  const savings = totals(excluded, displayCurrency, exchangeRates, period);
+  element('planned-label').textContent = `Planned ${period} cost`;
+  element('savings-label').textContent = `${label[period]} savings`;
+  element('planned-cost').textContent = describeTotal(planned, displayCurrency);
+  element('savings').textContent = describeTotal(savings, displayCurrency);
+  element('excluded-count').textContent = excluded.length;
+  element('reset').disabled = !excluded.length;
+  element('set-goal').textContent = hasGoal ? 'Edit goal' : 'Set goal';
+  element('goal-label').textContent = hasGoal ? `${label[period]} spending goal` : 'Spending goal';
+  element('goal-progress').hidden = !hasGoal;
+  if (!hasGoal) {
+    element('goal-value').textContent = 'No goal set';
+    return;
+  }
+
+  const budget = budgetMinor / minorFactor(budgetCurrency);
+  const compared = totals(kept, budgetCurrency, exchangeRates, period);
+  const displayGoal = convert(budget, budgetCurrency, displayCurrency, exchangeRates);
+  const difference = budget - (compared.amount ?? 0);
+  const roundedDifference = Math.round(Math.abs(difference) * minorFactor(budgetCurrency));
+  const over = difference < 0 && roundedDifference > 0;
+  element('goal-value').textContent = formatMoney(budget, budgetCurrency);
+  element('progress').value = Math.min(100, ((compared.amount ?? 0) / budget) * 100);
+  element('progress').hidden = compared.amount === null;
+  element('goal-progress').parentElement.dataset.over = over;
+  const goalStatus = element('goal-status');
+  if (compared.missing && !over) {
+    goalStatus.textContent = 'Budget check is incomplete. Add missing prices or wait for rates.';
+  } else if (roundedDifference === 0) {
+    goalStatus.textContent = 'On budget';
+  } else {
+    const amount = formatMoney(roundedDifference / minorFactor(budgetCurrency), budgetCurrency);
+    goalStatus.textContent = `${compared.missing ? 'At least ' : ''}${amount} ${over ? 'over budget' : 'under budget'}`;
+  }
+  if (displayCurrency !== budgetCurrency && displayGoal !== null) {
+    goalStatus.textContent += ` · Goal ≈ ${formatMoney(displayGoal, displayCurrency)}`;
+  }
+}
+
+function renderAmounts() {
+  if (!dashboard) return;
+  const { subscriptions, settings: { displayCurrency } } = dashboard;
+  const kept = subscriptions.filter(subscription => !subscription.excluded);
+  const excluded = subscriptions.filter(subscription => subscription.excluded);
+  const monthly = totals(subscriptions, displayCurrency, exchangeRates, 'monthly');
+  const yearly = totals(subscriptions, displayCurrency, exchangeRates, 'yearly');
+  const note = [];
+  if (monthly.missing) {
+    const prices = subscriptions.filter(subscription => subscription.amountMinor === null).length;
+    if (prices) note.push(`${prices} ${prices === 1 ? 'price' : 'prices'} missing`);
+    if (monthly.missing > prices) note.push(`${monthly.missing - prices} awaiting conversion`);
+  }
+  element('monthly-total').textContent = describeTotal(monthly, displayCurrency);
+  element('yearly-total').textContent = describeTotal(yearly, displayCurrency);
+  element('total-note').textContent = note.length ? `${monthly.amount === null ? '' : '* '}${note.join(' · ')}. Yearly bills are spread across 12 months.` : 'Yearly bills are spread across 12 months.';
+  renderPlanner(kept, excluded);
+}
+
+function render() {
+  element('display-currency').value = dashboard.settings.displayCurrency;
+  renderSubscriptions();
+  renderAmounts();
+}
+
+function openSubscription(subscription, priceOnly = false) {
+  if (saving) return;
+  editing = subscription;
+  const form = element('subscription-form');
+  setFormError(form);
+  element('subscription-dialog-title').textContent = editing ? 'Edit subscription' : 'Add subscription';
+  form.elements.name.value = editing?.name ?? '';
+  form.elements.cycle.value = editing?.cycle ?? (filter === 'yearly' ? 'yearly' : 'monthly');
+  form.elements.currency.value = editing?.currency ?? dashboard.settings.displayCurrency;
+  form.elements.amount.value = editing?.amountMinor == null ? '' : editing.amountMinor / minorFactor(editing.currency);
+  element('ask-remove').hidden = !editing;
+  element('subscription-dialog').showModal();
+  if (priceOnly) form.elements.amount.focus();
+}
+
+element('add').addEventListener('click', () => openSubscription());
+element('subscription-form').addEventListener('submit', event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const { name, cycle, currency, amount } = form.elements;
+  const path = editing ? `subscriptions/${editing.id}` : 'subscriptions';
+  try {
+    const amountMinor = toMinor(amount.value, currency.value);
+    const focus = editing ? `[data-id="${editing.id}"] .icon-button` : '#add';
+    void save(path, editing ? 'PUT' : 'POST', { name: name.value, cycle: cycle.value, currency: currency.value, amountMinor }, {
+      form, focus, message: editing ? 'Subscription updated.' : 'Subscription added.',
+    });
+  } catch (error) {
+    setFormError(form, error.message);
+    amount.focus();
+  }
+});
+
+element('ask-remove').addEventListener('click', () => {
+  deleting = editing;
+  element('subscription-dialog').close();
+  setFormError(element('delete-form'));
+  element('delete-description').textContent = `Remove ${deleting.name} from your subscription list?`;
+  element('delete-dialog').showModal();
+});
+element('delete-form').addEventListener('submit', event => {
+  event.preventDefault();
+  void save(`subscriptions/${deleting.id}`, 'DELETE', undefined, { form: event.currentTarget, focus: '#add', message: 'Subscription deleted.' });
+});
+
+element('set-goal').addEventListener('click', () => {
+  if (saving) return;
+  const form = element('budget-form');
+  const { budgetMinor, budgetCurrency, budgetPeriod, displayCurrency } = dashboard.settings;
+  setFormError(form);
+  element('budget-dialog-title').textContent = budgetMinor === null ? 'Set a spending goal' : 'Edit your spending goal';
+  form.elements.amount.value = budgetMinor === null ? '' : budgetMinor / minorFactor(budgetCurrency);
+  form.elements.currency.value = budgetMinor === null ? displayCurrency : budgetCurrency;
+  form.elements.period.value = budgetPeriod;
+  element('clear-goal').hidden = budgetMinor === null;
+  element('budget-dialog').showModal();
+});
+element('budget-form').addEventListener('submit', event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const { amount, currency, period } = form.elements;
+  try {
+    const budgetMinor = toMinor(amount.value, currency.value);
+    if (!budgetMinor) throw new Error('Enter a spending goal greater than zero.');
+    void save('settings/budget', 'PUT', { budgetMinor, budgetCurrency: currency.value, budgetPeriod: period.value }, {
+      form, focus: '#set-goal', message: 'Spending goal saved.',
+    });
+  } catch (error) {
+    setFormError(form, error.message);
+    amount.focus();
+  }
+});
+element('clear-goal').addEventListener('click', () => {
+  void save('settings/budget', 'PUT', { budgetMinor: null, budgetCurrency: dashboard.settings.displayCurrency, budgetPeriod: 'monthly' }, {
+    form: element('budget-form'), focus: '#set-goal', message: 'Spending goal removed.',
+  });
+});
+
+for (const dialog of document.querySelectorAll('dialog')) {
+  dialog.addEventListener('cancel', event => { if (saving) event.preventDefault(); });
+  for (const button of dialog.querySelectorAll('[data-close]')) button.addEventListener('click', () => dialog.close());
+}
+
+element('reset').addEventListener('click', () => {
+  void save('scenario/reset', 'POST', undefined, { focus: '#set-goal', message: 'All subscriptions are back in the plan.' });
+});
+element('display-currency').addEventListener('change', event => {
+  const select = event.currentTarget;
+  if (saving) {
+    select.value = dashboard.settings.displayCurrency;
+    return;
+  }
+  void save('settings/currency', 'PUT', { displayCurrency: select.value });
+});
+for (const button of element('filters').querySelectorAll('button')) {
+  button.addEventListener('click', () => {
+    filter = button.dataset.filter;
+    for (const filterButton of element('filters').querySelectorAll('button')) filterButton.setAttribute('aria-pressed', String(filterButton === button));
+    if (dashboard) renderSubscriptions();
+  });
+}
+
+element('export').addEventListener('click', async () => {
+  const button = element('export');
+  button.disabled = true;
+  try {
+    const exported = await (await request('export')).blob();
+    const url = URL.createObjectURL(exported);
+    const link = create('a');
+    link.href = url;
+    link.download = 'buji-subscriptions.json';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    element('announcement').textContent = 'Subscription export downloaded.';
+  } catch (error) {
+    showNotice(error.message);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+async function refreshRates() {
+  const statusText = element('rates');
+  try {
+    const { rates, status } = await (await request('rates')).json();
+    exchangeRates = rates;
+    statusText.dataset.state = status;
+  } catch {
+    statusText.dataset.state = exchangeRates ? 'cached' : 'unavailable';
+  }
+  if (!exchangeRates) statusText.textContent = 'Exchange rates unavailable';
+  else {
+    const date = dateFormat.format(new Date(exchangeRates.date));
+    statusText.textContent = statusText.dataset.state === 'cached' ? `Using saved rates from ${date}` : `Exchange rates updated ${date}`;
+  }
+  renderAmounts();
+}
+
+async function load() {
+  element('page-error').hidden = true;
+  try {
+    dashboard = await (await request('dashboard')).json();
+    for (const id of ['add', 'export', 'display-currency', 'set-goal']) element(id).disabled = false;
+    render();
+    void refreshRates();
+  } catch (error) {
+    element('subscription-count').textContent = 'Subscriptions unavailable';
+    element('rates').textContent = 'Exchange rates unavailable';
+    showNotice(error.message, true);
+  }
+}
+
+element('retry').addEventListener('click', load);
+setInterval(() => { if (dashboard && document.visibilityState === 'visible') void refreshRates(); }, 15 * 60_000);
+void load();
