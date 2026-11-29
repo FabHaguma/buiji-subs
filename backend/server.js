@@ -65,7 +65,7 @@ function subscriptionFields({ name, cycle, currency, amountMinor }) {
 }
 
 function serveStatic(request, response, path) {
-  const file = path === '/' ? 'index.html' : path.slice(1);
+  const file = path === '/' || path === '/planner' ? 'index.html' : path.slice(1);
   const type = types.get(file.split('.').at(-1));
   if ((file !== 'index.html' && !/^assets\/(css|js|images)\/[\w-]+\.[a-z]+$/.test(file)) || !type) {
     throw new RequestError(404, 'Page not found.');

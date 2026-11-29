@@ -51,7 +51,7 @@ To stop Buji and retain its database, run `docker compose stop` in the same fold
 ## How estimates work
 
 - Monthly estimates spread yearly bills over 12 months. Yearly estimates multiply monthly bills by 12. Unpriced items and conversions waiting for rates are flagged in the dashboard.
-- A budget can use any supported currency and either period. Turn off **In plan** to strike out a subscription and remove its cost from the plan. The top estimates still show your full recurring spending.
+- Open **Budget planner** from the tracker to set a monthly or yearly limit in any supported currency. Turn off **In plan** to strike out a subscription and remove its cost from the plan. The tracker shows your full recurring spending.
 - The server fetches EUR-based rates from the [daily exchange-rate feed](https://github.com/fawazahmed0/exchange-api). It tries the dated jsDelivr feed if needed and keeps the newest valid rate set in SQLite. The dashboard shows the rate date and flags saved rates when the feed is stale or unreachable.
 - **Export JSON** downloads subscriptions, display settings, the budget, scenario switches, and saved rates. The `amountMinor` and `budgetMinor` fields are cents for USD and EUR and whole francs for RWF. `null` means no amount has been entered.
 - The Compose volume `buiji-subs_buji_data` contains the SQLite database. Back up the full volume with the backend service stopped, or use a SQLite-aware backup while it runs. `docker compose stop` retains the volume.

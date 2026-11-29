@@ -9,6 +9,8 @@ const create = (tag, className, content) => {
 };
 const dateFormat = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeZone: 'UTC' });
 const label = { monthly: 'Monthly', yearly: 'Yearly' };
+const planning = location.pathname === '/planner';
+const defaultFocus = planning ? '#page-link' : '#add';
 const starterIcons = new Map([
   ['MTN Internet', ['wifi', 'amber']], ['GoogleOne', ['cloud', 'blue']],
   ['DeluxHost - VPS', ['server', 'pink']], ['GitHub Copilot', ['code', 'green']],
@@ -30,6 +32,19 @@ function icon(name) {
   use.setAttribute('href', `/assets/images/icons.svg#${name}`);
   svg.append(use);
   return svg;
+}
+
+if (planning) {
+  document.title = 'Buji · Budget planner';
+  element('page-title').textContent = 'Budget planner';
+  element('page-description').textContent = 'Set a limit and compare it with your planned spending.';
+  const link = element('page-link');
+  link.href = '/';
+  link.replaceChildren(icon('layers'), create('span', '', 'Subscriptions'));
+  element('add').hidden = true;
+  element('workspace').classList.add('is-planning');
+  element('plan-column').hidden = false;
+  element('planner').hidden = false;
 }
 
 async function request(path, method = 'GET', body) {
@@ -71,7 +86,7 @@ async function save(path, method, body, { form, focus, message } = {}) {
     dashboard = await (await request(path, method, body)).json();
     if (form) form.closest('dialog').close();
     render();
-    if (focus) (document.querySelector(focus) || element('add')).focus();
+    if (focus) (document.querySelector(focus) || document.querySelector(defaultFocus)).focus();
     if (message) element('announcement').textContent = message;
   } catch (error) {
     if (form) setFormError(form, error.message);
@@ -91,29 +106,7 @@ function describeTotal(result, currency) {
   return result.amount !== null && result.missing ? `${formatted}*` : formatted;
 }
 
-function subscriptionRow(subscription) {
-  const { id, name, cycle, amountMinor, currency, excluded } = subscription;
-  const row = create('li', 'subscription-row');
-  row.dataset.id = id;
-  row.dataset.excluded = excluded;
-  const [symbol, tone] = starterIcons.get(name) || (name.includes('.') ? ['globe', 'violet'] : ['layers', 'blue']);
-  const identity = create('div', 'subscription-identity');
-  const tile = create('span', 'subscription-icon');
-  tile.dataset.tone = tone;
-  tile.append(icon(symbol));
-  const identityText = create('div');
-  identityText.append(create('span', 'subscription-name', name), create('span', 'subscription-cycle', label[cycle]));
-  identity.append(tile, identityText);
-
-  const price = amountMinor === null
-    ? create('button', 'missing-price', 'Set price')
-    : create('span', 'price', formatMoney(amountMinor / minorFactor(currency), currency));
-  if (amountMinor === null) {
-    price.type = 'button';
-    price.setAttribute('aria-label', `Set price for ${name}`);
-    price.addEventListener('click', () => openSubscription(subscription, true));
-  }
-
+function planToggle({ id, name, excluded }) {
   const toggle = create('label', 'switch');
   const checkbox = create('input');
   checkbox.type = 'checkbox';
@@ -132,6 +125,30 @@ function subscriptionRow(subscription) {
     });
   });
   toggle.append(checkbox, create('span'));
+  return toggle;
+}
+
+function subscriptionRow(subscription) {
+  const { id, name, cycle, amountMinor, currency, excluded } = subscription;
+  const row = create('li', 'subscription-row');
+  row.dataset.id = id;
+  const [symbol, tone] = starterIcons.get(name) || (name.includes('.') ? ['globe', 'violet'] : ['layers', 'blue']);
+  const identity = create('div', 'subscription-identity');
+  const tile = create('span', 'subscription-icon');
+  tile.dataset.tone = tone;
+  tile.append(icon(symbol));
+  const identityText = create('div');
+  identityText.append(create('span', 'subscription-name', name), create('span', 'subscription-cycle', label[cycle]));
+  identity.append(tile, identityText);
+
+  const price = amountMinor === null
+    ? create('button', 'missing-price', 'Set price')
+    : create('span', 'price', formatMoney(amountMinor / minorFactor(currency), currency));
+  if (amountMinor === null) {
+    price.type = 'button';
+    price.setAttribute('aria-label', `Set price for ${name}`);
+    price.addEventListener('click', () => openSubscription(subscription, true));
+  }
 
   const edit = create('button', 'icon-button');
   edit.type = 'button';
@@ -139,7 +156,12 @@ function subscriptionRow(subscription) {
   edit.title = 'Edit subscription';
   edit.append(icon('edit'));
   edit.addEventListener('click', () => openSubscription(subscription));
-  row.append(identity, price, toggle, edit);
+  row.append(identity, price);
+  if (planning) {
+    row.dataset.excluded = excluded;
+    row.append(planToggle(subscription));
+  }
+  row.append(edit);
   return row;
 }
 
@@ -201,8 +223,6 @@ function renderPlanner(kept, excluded) {
 function renderAmounts() {
   if (!dashboard) return;
   const { subscriptions, settings: { displayCurrency } } = dashboard;
-  const kept = subscriptions.filter(subscription => !subscription.excluded);
-  const excluded = subscriptions.filter(subscription => subscription.excluded);
   const monthly = totals(subscriptions, displayCurrency, exchangeRates, 'monthly');
   const yearly = totals(subscriptions, displayCurrency, exchangeRates, 'yearly');
   const note = [];
@@ -214,7 +234,11 @@ function renderAmounts() {
   element('monthly-total').textContent = describeTotal(monthly, displayCurrency);
   element('yearly-total').textContent = describeTotal(yearly, displayCurrency);
   element('total-note').textContent = note.length ? `${monthly.amount === null ? '' : '* '}${note.join(' · ')}. Yearly bills are spread across 12 months.` : 'Yearly bills are spread across 12 months.';
-  renderPlanner(kept, excluded);
+  if (planning) {
+    const kept = subscriptions.filter(subscription => !subscription.excluded);
+    const excluded = subscriptions.filter(subscription => subscription.excluded);
+    renderPlanner(kept, excluded);
+  }
 }
 
 function render() {
@@ -265,7 +289,7 @@ element('ask-remove').addEventListener('click', () => {
 });
 element('delete-form').addEventListener('submit', event => {
   event.preventDefault();
-  void save(`subscriptions/${deleting.id}`, 'DELETE', undefined, { form: event.currentTarget, focus: '#add', message: 'Subscription deleted.' });
+  void save(`subscriptions/${deleting.id}`, 'DELETE', undefined, { form: event.currentTarget, focus: defaultFocus, message: 'Subscription deleted.' });
 });
 
 element('set-goal').addEventListener('click', () => {

@@ -51,7 +51,7 @@ h1, h2, p, dl, dd { margin: 0; }
 .intro { display: flex; align-items: flex-end; justify-content: space-between; gap: 18px; margin-bottom: 24px; }
 h1 { font-size: clamp(2.05rem, 4.6vw, 3.55rem); line-height: 1.03; letter-spacing: -.062em; font-weight: 800; }
 .intro p { margin-top: 12px; color: var(--muted); }
-.intro .button { margin-bottom: 2px; }
+.intro-actions { display: flex; flex-wrap: wrap; gap: 8px; flex: none; margin-bottom: 2px; }
 
 .overview { isolation: isolate; position: relative; overflow: hidden; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 22px; align-items: center; padding: 26px 30px 17px; border-radius: 25px; color: #fff; background: linear-gradient(109deg, #251b52 8%, #36216a 61%, #5234a1 100%); box-shadow: 0 10px 24px #31215d19; }
 .overview-art { position: absolute; z-index: -1; width: 460px; height: 330px; right: -121px; top: -103px; transform: rotate(-24deg); pointer-events: none; }
@@ -78,7 +78,8 @@ select { appearance: none; background: #fff url("/assets/images/chevron.svg") no
 #rates[data-state="cached"]::before, #rates[data-state="unavailable"]::before { background: #ffd690; }
 
 .notice { display: flex; flex-wrap: wrap; gap: 2px 13px; align-items: center; padding: 9px 16px; border-radius: 11px; background: #ffedf4; color: #892447; margin-top: 16px; }
-.workspace { display: grid; grid-template-columns: minmax(0, 2.12fr) minmax(285px, 1fr); align-items: start; gap: 22px; margin-top: 25px; }
+.workspace { --row-columns: minmax(0, 1fr) minmax(104px, 185px) 42px; display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 22px; margin-top: 25px; }
+.workspace.is-planning { --row-columns: minmax(0, 1fr) minmax(104px, .45fr) 58px 42px; grid-template-columns: minmax(0, 2.12fr) minmax(285px, 1fr); }
 .panel { background: var(--paper); border: 1px solid var(--line); border-radius: 22px; box-shadow: 0 3px 13px #30235707; min-width: 0; }
 .panel-heading { display: flex; gap: 13px; align-items: center; }
 .panel-heading h2 { font-size: 1.32rem; line-height: 1.15; letter-spacing: -.035em; }
@@ -88,7 +89,7 @@ select { appearance: none; background: #fff url("/assets/images/chevron.svg") no
 .filters button { border: 1px solid transparent; padding: 6px 10px; border-radius: 9px; min-height: 36px; background: transparent; color: var(--muted); font-size: .875rem; font-weight: 650; }
 .filters button[aria-pressed="true"] { background: #fff; border-color: var(--line); color: var(--purple-dark); box-shadow: 0 1px 3px #231b4410; }
 .filters button:hover { color: var(--purple-dark); }
-.list-head, .subscription-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(104px, .45fr) 58px 42px; gap: 10px; align-items: center; padding-inline: 22px; }
+.list-head, .subscription-row { display: grid; grid-template-columns: var(--row-columns); gap: 10px; align-items: center; padding-inline: 22px; }
 .list-head { min-height: 39px; background: #faf9fe; color: var(--muted); font-size: .875rem; font-weight: 630; border-block: 1px solid #f0edf7; }
 .list-head span:nth-child(2), .price { text-align: right; }
 .list-head span:nth-child(3) { text-align: center; }
@@ -167,7 +168,7 @@ form select { padding-right: 33px; }
 @media (max-width: 740px) {
   .shell { width: calc(100% - 36px); }
   .main { padding-top: 28px; }
-  .workspace { grid-template-columns: minmax(0, 1fr); }
+  .workspace.is-planning { grid-template-columns: minmax(0, 1fr); }
   .planner { grid-row: 1; }
   .overview { padding-inline: 20px; }
 }
@@ -188,8 +189,9 @@ form select { padding-right: 33px; }
   .metric span { gap: 4px; }
   .overview-meta { padding-top: 8px; }
   .overview-art { right: -235px; }
-  .workspace { margin-top: 17px; }
-  .list-head, .subscription-row { grid-template-columns: minmax(0, 1fr) minmax(62px, .59fr) 46px 40px; padding-inline: 10px; gap: 4px; }
+  .workspace { --row-columns: minmax(0, 1fr) minmax(86px, .59fr) 40px; margin-top: 17px; }
+  .workspace.is-planning { --row-columns: minmax(0, 1fr) minmax(62px, .59fr) 46px 40px; }
+  .list-head, .subscription-row { padding-inline: 10px; gap: 4px; }
   .list-head span { line-height: 1.15; }
   .subscription-identity { gap: 7px; }
   .subscription-icon { width: 30px; height: 33px; border-radius: 9px; }

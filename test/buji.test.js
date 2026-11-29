@@ -74,6 +74,14 @@ test('protected API saves subscriptions, budget and scenario, and exports them',
   });
 
   const base = `http://127.0.0.1:${server.address().port}`;
+  const authorized = { headers: { 'X-Buji-Ingress-Key': ingressKey } };
+  const planner = await fetch(`${base}/planner`, authorized);
+  assert.equal(planner.status, 200);
+  assert.match(planner.headers.get('Content-Type'), /^text\/html/);
+  assert.match(await planner.text(), /id="planner"/);
+  assert.equal((await fetch(`${base}/planner`)).status, 403);
+  assert.equal((await fetch(`${base}/missing`, authorized)).status, 404);
+
   const api = (path, method = 'GET', body, extra = {}) => fetch(`${base}/api/v1/${path}`, {
     method, headers: { 'X-Buji-Ingress-Key': ingressKey, 'Content-Type': 'application/json', Origin: appOrigin, ...extra },
     body: body === undefined ? undefined : JSON.stringify(body),

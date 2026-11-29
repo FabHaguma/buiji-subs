@@ -23,8 +23,11 @@
 
   <main class="shell main">
     <section class="intro" aria-labelledby="page-title">
-      <div><h1 id="page-title">Subscription tracker</h1><p>Keep track of recurring costs and see what fits your budget.</p></div>
-      <button id="add" type="button" class="button button-primary" disabled><svg aria-hidden="true"><use href="/assets/images/icons.svg#plus"></use></svg> Add subscription</button>
+      <div><h1 id="page-title">Subscription tracker</h1><p id="page-description">Keep track of recurring costs across currencies.</p></div>
+      <div class="intro-actions">
+        <a id="page-link" class="button button-secondary" href="/planner"><svg aria-hidden="true"><use href="/assets/images/icons.svg#target"></use></svg> <span>Budget planner</span></a>
+        <button id="add" type="button" class="button button-primary" disabled><svg aria-hidden="true"><use href="/assets/images/icons.svg#plus"></use></svg> Add subscription</button>
+      </div>
     </section>
 
     <section class="overview" aria-label="Recurring spending">
@@ -41,7 +44,7 @@
     </section>
 
     <div id="page-error" class="notice" role="alert" hidden><span></span><button type="button" id="retry" class="text-button" hidden>Try again</button></div>
-    <div class="workspace">
+    <div id="workspace" class="workspace">
       <section class="panel subscriptions" aria-labelledby="subscriptions-title">
         <div class="panel-heading subscription-heading">
           <div><h2 id="subscriptions-title">Your subscriptions</h2><p id="subscription-count">Loading subscriptions…</p></div>
@@ -51,15 +54,15 @@
             <button type="button" data-filter="yearly" aria-pressed="false">Yearly</button>
           </div>
         </div>
-        <div class="list-head" aria-hidden="true"><span>Subscription</span><span>Recurring price</span><span>In plan</span><span></span></div>
+        <div class="list-head" aria-hidden="true"><span>Subscription</span><span>Recurring price</span><span id="plan-column" hidden>In plan</span><span></span></div>
         <ul id="subscription-list" class="subscription-list" aria-label="Subscriptions"></ul>
         <p id="empty" class="empty" hidden></p>
       </section>
 
-      <aside class="panel planner" aria-labelledby="planner-title">
+      <aside id="planner" class="panel planner" aria-labelledby="planner-title" hidden>
         <div class="panel-heading planner-heading">
           <div class="heading-icon"><svg aria-hidden="true"><use href="/assets/images/icons.svg#target"></use></svg></div>
-          <div><h2 id="planner-title">Budget planner</h2><p>Try a what-if spending plan.</p></div>
+          <h2 id="planner-title">Spending plan</h2>
         </div>
         <div class="goal">
           <div class="goal-heading"><span id="goal-label">Spending goal</span><button id="set-goal" type="button" class="text-button" disabled>Set goal</button></div>
