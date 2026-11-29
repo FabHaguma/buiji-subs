@@ -12,9 +12,9 @@ const label = { monthly: 'Monthly', yearly: 'Yearly' };
 const planning = location.pathname === '/planner';
 const defaultFocus = planning ? '#page-link' : '#add';
 const starterIcons = new Map([
-  ['MTN Internet', ['wifi', 'amber']], ['GoogleOne', ['cloud', 'blue']],
-  ['DeluxHost - VPS', ['server', 'pink']], ['GitHub Copilot', ['code', 'green']],
-  ['ChatGPT', ['spark', 'aqua']],
+  ['MTN Internet', ['wifi', 'gold']], ['GoogleOne', ['cloud', 'green']],
+  ['DeluxHost - VPS', ['server', 'coral']], ['GitHub Copilot', ['code', 'lime']],
+  ['ChatGPT', ['spark', 'apricot']],
 ]);
 
 let dashboard;
@@ -132,7 +132,7 @@ function subscriptionRow(subscription) {
   const { id, name, cycle, amountMinor, currency, excluded } = subscription;
   const row = create('li', 'subscription-row');
   row.dataset.id = id;
-  const [symbol, tone] = starterIcons.get(name) || (name.includes('.') ? ['globe', 'violet'] : ['layers', 'blue']);
+  const [symbol, tone] = starterIcons.get(name) || (name.includes('.') ? ['globe', 'lime'] : ['layers', 'apricot']);
   const identity = create('div', 'subscription-identity');
   const tile = create('span', 'subscription-icon');
   tile.dataset.tone = tone;
